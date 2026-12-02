@@ -1202,7 +1202,7 @@ function fareTierColor(avg){
 }
 
 // アプリのバージョン(更新のたびに末尾の連番が増えます。同日内の複数回更新も判別可能)
-const APP_VER = "2026.12.02-2";
+const APP_VER = "2026.12.02-3";
 document.getElementById("verTag").textContent = "v" + APP_VER;
 
 // 町丁目境界(chome.json)と区市境界(wards.json)はヒートマップ初回オン時に裏で読み込む
@@ -10033,6 +10033,9 @@ let atBase="pick";   // "pick"=乗った場所で見る / "drop"=降ろした場
 const AT_QUICK=10;   // 降ろしてから何分以内に次が乗れたら「すぐ乗れた」とするか
 // 降車時刻(HH:MM)のミリ秒。乗車より前の時刻なら日付をまたいだとみなす
 function atDropTs(r,ts){ if(!r.et) return null; let d=new Date(r.d+"T"+r.et.padStart(5,"0")+":00").getTime(); if(isNaN(d)) return null; if(d<ts-60000) d+=86400000; return d; }
+// 地図の塗り方: "kind"=分類(⭐🔄💴) / "wage"=時給の色(¥3,000未満の緑 → ¥9,000以上の赤)
+let atColorBy=localStorage.getItem("at-color")||"kind";
+const atColOfWage=x=>x.hr>0?wageTierColor(x.hr):"#9e9e9e";
 let atView="all", atWho="all", atRows=[], atCool="all", atMapAuto=false, atRecsByG=new Map(), atPainted=null;
 const AT_FEW=5;
 // エリア型を開いたときの初期値: 今日の曜日の型と、今のクール(5時前は前日の営業として扱う)
@@ -10137,6 +10140,7 @@ function renderAtype(){
    +(atDay==="sunType"?`<div style="display:flex;gap:4px;margin-bottom:6px;">${chip(atView==="all","日曜型すべて",'data-v="all"')}${chip(atView==="sun","日曜",'data-v="sun"')}${chip(atView==="holi","祝日",'data-v="holi"')}</div>`:"")
    +`
    <div style="display:flex;gap:4px;margin-bottom:6px;">${chip(atBase==="pick","乗せた場所で見る",'data-b="pick"')}${chip(atBase==="drop","降ろした場所で見る",'data-b="drop"')}</div>
+   <div style="display:flex;gap:4px;margin-bottom:6px;">${chip(atColorBy==="kind","🎨 分類で塗る",'data-cb="kind"')}${chip(atColorBy==="wage","💴 時給で塗る",'data-cb="wage"')}</div>
    <div style="display:flex;gap:4px;margin-bottom:6px;">${chip(atUnit==="km1","📡 1km圏",'data-t="km1"')}${chip(atUnit==="town","🧩 町ごと",'data-t="town"')}${chip(atUnit==="group","まとめ",'data-t="group"')}</div>
    <div style="display:flex;gap:4px;margin-bottom:6px;">${chip(atWho==="all","全乗務員",'data-w="all"')}${chip(atWho==="me","自分だけ",'data-w="me"')}</div>
    ${atFine
@@ -10147,9 +10151,20 @@ function renderAtype(){
    <div style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 11px;margin-bottom:10px;font-size:12.5px;line-height:1.6;">
     ${DROP?`<b>${cr[1]}</b> ・ ${shifts}乗務・降車${recs.length}回 ・ 降ろしてから次まで平均<b>${Math.round(W)}分</b> ・ ${AT_QUICK}分以内に乗れた<b>${Math.round(Q*100)}%</b> ・ 次の1本 平均<b>¥${Math.round(U).toLocaleString()}</b> ・ 降車後時給<b>¥${Math.round(E).toLocaleString()}</b>`
      :`<b>${cr[1]}</b> ・ ${shifts}乗務・${recs.length}本 ・ 平均 単価<b>¥${Math.round(U).toLocaleString()}</b> ・ 1本あたり<b>${Math.round(C)}分</b> ・ 時給換算<b>¥${Math.round(H).toLocaleString()}</b>`}${isFinite(capF)?`<div style="font-size:10px;color:var(--muted);margin-top:3px;">※平均は外れ値に引っ張られないよう、1本の料金は¥${capF.toLocaleString()}・時間は${Math.round(DROP?capW:capC)}分(上位10%)で頭打ちにして計算。万収の本数は実際の料金で数えます</div>`:""}</div>`;
-  if(rowsA.length) h+=`<button class="btn at-map" data-all="1" style="width:100%;padding:10px;margin-bottom:4px;font-weight:800;">🗺 全エリアを分類ごとに地図に塗る</button>
-   <div style="font-size:10.5px;color:var(--muted);margin-bottom:4px;">分類の見出しやエリア名をタップすると、そこだけ地図に塗ります</div>`;
+  if(rowsA.length) h+=`<button class="btn at-map" data-all="1" style="width:100%;padding:10px;margin-bottom:4px;font-weight:800;">${atColorBy==="wage"?"🗺 全エリアを時給の色で地図に塗る":"🗺 全エリアを分類ごとに地図に塗る"}</button>
+   <div style="font-size:10.5px;color:var(--muted);margin-bottom:4px;">${atColorBy==="wage"?"エリア名をタップすると、そこだけ地図に塗ります。クールや「細かく」を切り替えると、その時間帯の時給で塗れます":"分類の見出しやエリア名をタップすると、そこだけ地図に塗ります"}</div>`;
   if(!rowsA.length) h+=`<div style="font-size:13px;color:var(--muted);padding:12px 2px;">データが足りません(${minN}本以上のエリアがありません)</div>`;
+  if(atColorBy==="wage"){
+    const WL=rowsA.slice().sort((a,b)=>((b.n>=AT_FEW)-(a.n>=AT_FEW))||(b.hr-a.hr));
+    if(WL.length){
+      h+=`<div style="display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--muted);margin:10px 0 6px;">時給 <span>¥3千</span><span style="flex:1;height:7px;border-radius:4px;background:linear-gradient(90deg,#2e7d32,#66bb6a,#9ccc65,#d4e157,#ffee58,#ffc107,#fb8c00,#f4511e,#e53935,#c62828);"></span><span>¥9千〜</span></div>`;
+      h+=`<div style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:2px 10px;">`+WL.map(x=>{ const col=atColOfWage(x); return `
+     <div class="at-map" data-g="${x.g}" style="padding:7px 0;border-bottom:1px solid var(--line);cursor:pointer;">
+      <div style="display:flex;align-items:center;gap:6px;"><span style="width:12px;height:12px;border-radius:3px;background:${col};flex:none;"></span><b style="font-size:13px;flex:1;">${x.lab||x.g} <span style="font-size:11px;">🗺</span></b><b style="font-size:14px;color:${col};">¥${Math.round(x.hr).toLocaleString()}/h</b></div>
+      <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${DROP?`空車 ${Math.round(x.cyc)}分 ・ 次の1本 ¥${Math.round(x.u).toLocaleString()}`:`単価 ¥${Math.round(x.u).toLocaleString()} ・ 1本 ${Math.round(x.cyc)}分`} ・ ${x.n}${DROP?"回":"本"}${x.n<AT_FEW?` <b style="color:#ffb74d;">⚠データ少(参考)</b>`:x.n<8?" (少なめ)":""}</div>
+     </div>`; }).join("")+`</div>`;
+    }
+  } else
   ["best","kaiten","tanka","mid","weak"].forEach(k=>{
     const L=rowsA.filter(x=>x.k===k); if(!L.length) return;
     const [lab,col,desc]=KIND[k];
@@ -10171,6 +10186,7 @@ function renderAtype(){
       } else atDay=k;
       atDayAuto=false;
       if(atDay!=="sunType") atView="all"; } if(b.dataset.v) atView=b.dataset.v; if(b.dataset.w) atWho=b.dataset.w; if(b.dataset.b) atBase=b.dataset.b; if(b.dataset.c) atCool=b.dataset.c;
+    if(b.dataset.cb){ atColorBy=b.dataset.cb; try{ localStorage.setItem("at-color",atColorBy); }catch(e){} }
     if(b.dataset.t){ atUnit=b.dataset.t; try{ localStorage.setItem("at-unit",atUnit); }catch(e){} }
     if(b.dataset.fine){ atFine=b.dataset.fine==="1"; try{ localStorage.setItem("at-fine",atFine?"1":"0"); }catch(e){}
       // 切り替えたら、今のクールに当たる区分を選び直す(全体のときは全体のまま)
@@ -10273,7 +10289,7 @@ async function atPaint(sel,label,stay){   // stay=true: 今のタブのまま塗
   [...byG.values()].sort((a,b)=>b.n-a.n).forEach(x=>{
     const used=new Set([...(adj.get(x.g)||[])].filter(o=>byG.has(o)&&byG.get(o).k===x.k&&shade.has(o)).map(o=>shade.get(o)));
     let i=0; while(used.has(i)&&i<2) i++; shade.set(x.g,i); });
-  const colOf=x=>(AT_SHADES[x.k]||[AT_COL[x.k]])[shade.get(x.g)||0];
+  const colOf=x=>atColorBy==="wage"?atColOfWage(x):(AT_SHADES[x.k]||[AT_COL[x.k]])[shade.get(x.g)||0];
   const geo=L.geoJSON({type:"FeatureCollection",features:feats},{
     style:f=>{ const x=byG.get(gOf(f)), c=colOf(x);
       if(x.n<AT_FEW) return {color:c,weight:1.2,opacity:.8,dashArray:"4 3",fillColor:c,fillOpacity:.1};   // データ少: ごく薄く・点線
@@ -10309,7 +10325,7 @@ async function atPaint(sel,label,stay){   // stay=true: 今のタブのまま塗
   if(!c){ c=document.createElement("button"); c.id="atClearBtn"; c.className="btn";
     c.style.cssText="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(72px + env(safe-area-inset-bottom));z-index:1500;padding:8px 14px;font-size:12.5px;font-weight:800;background:rgba(13,19,32,.95);border:1px solid #b39ddb;color:#b39ddb;border-radius:20px;white-space:nowrap;";
     c.onclick=atClear; document.body.appendChild(c); }
-  c.textContent=`🏷 ${label} を表示中 ✕`; c.style.display="";
+  c.textContent=`🏷 ${atColorBy==="wage"?"時給 ":""}${label} を表示中 ✕`; c.style.display="";
   // 塗ったときのフィルター条件を地図の右下に出す(塗った時点の条件で固定)
   let fb=document.getElementById("atFilterBox");
   if(!fb){ fb=document.createElement("div"); fb.id="atFilterBox";
@@ -10317,8 +10333,9 @@ async function atPaint(sel,label,stay){   // stay=true: 今のタブのまま塗
     document.body.appendChild(fb); }
   { const cc=atCoolOf(atCool), tm=atCool==="all"?"全時間":cc[1]+"（"+(cc[4]||(cc[3]===29?cc[2]+"時〜":cc[2]%24+"-"+cc[3]%24+"時"))+"）";
     const dv=atDay==="sunType"&&atView!=="all"?(atView==="sun"?"（日曜のみ）":"（祝日のみ）"):"";
-    const rows=[["曜日",atDayLabel()+dv],["時間",tm],["単位",{km1:"1km圏",town:"町ごと",group:"まとめ"}[atUnit]||atUnit],["場所",atBase==="drop"?"降ろした場所":"乗せた場所"],["乗務員",atWho==="me"?"自分だけ":"全乗務員"]];
-    fb.innerHTML=`<div style="font-weight:800;color:#b39ddb;margin-bottom:1px;">🏷 フィルター</div>`+rows.map(([k,v])=>`<div><span style="color:#9aa5b8;">${k}</span> ${v}</div>`).join(""); }
+    const rows=[["曜日",atDayLabel()+dv],["時間",tm],["色",atColorBy==="wage"?"時給":"分類"],["単位",{km1:"1km圏",town:"町ごと",group:"まとめ"}[atUnit]||atUnit],["場所",atBase==="drop"?"降ろした場所":"乗せた場所"],["乗務員",atWho==="me"?"自分だけ":"全乗務員"]];
+    fb.innerHTML=`<div style="font-weight:800;color:#b39ddb;margin-bottom:1px;">🏷 フィルター</div>`+rows.map(([k,v])=>`<div><span style="color:#9aa5b8;">${k}</span> ${v}</div>`).join("")
+      +(atColorBy==="wage"?`<div style="display:flex;align-items:center;gap:4px;margin-top:3px;font-size:10px;"><span>¥3千</span><span style="flex:1;height:6px;border-radius:3px;background:linear-gradient(90deg,#2e7d32,#66bb6a,#9ccc65,#d4e157,#ffee58,#ffc107,#fb8c00,#f4511e,#e53935,#c62828);"></span><span>¥9千</span></div>`:""); }
   fb.style.display=c.style.display;
   atBtnPaint();
   if(!stay) showTab("map");
