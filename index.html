@@ -1166,7 +1166,7 @@ function fareTierColor(avg){
 }
 
 // アプリのバージョン(更新のたびに末尾の連番が増えます。同日内の複数回更新も判別可能)
-const APP_VER = "2026.11.30-1";
+const APP_VER = "2026.12.02-1";
 document.getElementById("verTag").textContent = "v" + APP_VER;
 
 // 町丁目境界(chome.json)と区市境界(wards.json)はヒートマップ初回オン時に裏で読み込む
@@ -1284,6 +1284,28 @@ map.on("moveend", ()=>{ if(heatOn) render(); });
 let minFare = 0, tMin = 5, tMax = 29;
 
 const shiftHour = t => { const h = parseInt(t.split(":")[0],10); return h < 5 ? h+24 : h; };
+// 時給の計算用: 営業日内の分(5時前は+24h)、休憩の区間、区間から休憩を引いた分
+const wageMin = t => shiftHour(t)*60 + (parseInt(String(t).slice(-2),10)||0);
+function wageBreaks(txt){ const out=[]; if(!txt) return out;
+  String(txt).replace(/(\d{1,2}):(\d{2})\s*[-〜~～ー]\s*(\d{1,2}):(\d{2})/g,(_,a,b,c,d)=>{ let x=wageMin(a+":"+b), y=wageMin(c+":"+d); if(y<x) y+=1440; out.push([x,y]); return ""; });
+  return out; }
+function wageNet(a,b,brs){ let m=b-a; brs.forEach(([x,y])=>{ const o=Math.min(b,y)-Math.max(a,x); if(o>0) m-=o; }); return m; }
+// 1営業日の乗車に時給を付ける。区間 = 前の降車〜この降車(最初の乗車は乗車〜降車)、休憩は引く
+function wageRows(dayRides, brkTxt){
+  const brs=wageBreaks(brkTxt);
+  const sq=[...dayRides].sort((a,b)=>wageMin(a.t)-wageMin(b.t));
+  let prevE=null;
+  return sq.map((r,i)=>{
+    const st=wageMin(r.t); let en=null;
+    if(r.et){ en=wageMin(r.et); if(en<st) en+=1440; }
+    let from=null, first=false;
+    if(i===0){ from=st; first=true; } else if(prevE!=null) from=prevE;
+    let min=null, perH=null;
+    if(en!=null && from!=null){ min=wageNet(from,en,brs); if(min>0 && min<=180) perH=r.f/min*60; else min=null; }
+    prevE=en;
+    return {r, min, perH, first, et:r.et||""};
+  });
+}
 const yen = n => "¥" + n.toLocaleString("ja-JP");
 
 // 営業日ベースの曜日(朝5時までの乗車は前日のシフト扱い)
@@ -5448,6 +5470,33 @@ function renderReview(){
       "配車"+Math.round(app/pool.length*100)+"%<br><span style=\"color:var(--muted)\">連続"+(chk?Math.round(chain/chk*100):0)+"%・"+pool.length+"件</span>");
   });
 
+  // ===== 時給の良いエリア(乗車地別。前の降車〜この降車、休憩を除く) =====
+  {
+    let brkW={}; try{ brkW=JSON.parse(localStorage.getItem("break-v1"))||{}; }catch(e){}
+    const byD=new Map(); mine.forEach(r=>{ if(r.p===r.dst && r.f===1000) return; const d=shiftDateStr(r); if(!byD.has(d)) byD.set(d,[]); byD.get(d).push(r); });
+    const wardA=new Map(), townA=new Map(); let nW=0, sumF=0, sumM=0;
+    byD.forEach((rs,d)=>{ wageRows(rs, brkW[d]).forEach(w=>{ if(w.perH==null || w.first) return;
+      nW++; sumF+=w.r.f; sumM+=w.min;
+      const ward=(w.r.p.match(/^(.+?[区市町村])/)||[,w.r.p])[1], town=w.r.p.replace(/[0-9]+$/,"");
+      [[wardA,ward],[townA,town]].forEach(([m,k])=>{ const a=m.get(k)||{f:0,min:0,n:0}; a.f+=w.r.f; a.min+=w.min; a.n++; m.set(k,a); }); }); });
+    if(nW>=10){
+      const avgH=sumF/sumM*60;
+      const toRows=(m,minN)=>[...m.entries()].filter(([,a])=>a.n>=minN).map(([p,a])=>({p,perH:a.f/a.min*60,n:a.n,avgMin:a.min/a.n})).sort((x,y)=>y.perH-x.perH);
+      const draw=(list,title)=>{ if(!list.length) return; const mx=list[0].perH;
+        html+=sectionTitle(title);
+        list.forEach(x=>{ html+=barRow(x.p.length>7?x.p.slice(0,7)+"…":x.p, x.perH, mx,
+          `<span style="color:${x.perH>=avgH?"#7dd87d":"#f08080"}">${yen(Math.round(x.perH/10)*10)}</span>/時<br><span style="color:var(--muted)">${x.n}回・1本${Math.round(x.avgMin)}分</span>`); }); };
+      html+=TABMARK+"エリア";
+      const wr=toRows(wardA,5);
+      draw(wr.slice(0,8),"⏱ 時給の良いエリア(区・市)");
+      html+=`<div style="font-size:11px;color:var(--muted);margin:2px 0 4px;">全体の平均 <b style="color:var(--text)">${yen(Math.round(avgH/10)*10)}/時</b>(${nW}本)。緑=平均以上・赤=平均未満</div>`;
+      const tr=toRows(townA,3);
+      draw(tr.slice(0,10),"⏱ 時給の良い町(3回以上)");
+      if(tr.length>10) draw(tr.slice(-5).reverse(),"⏱ 時給の低い町(3回以上)");
+      html+=`<div style="font-size:10px;color:var(--muted);margin-top:4px;">時給 = 料金 ÷ (前の降車〜この降車の分数、休憩を除く)。空車で待った時間はその乗車地に付けています。降車時刻のある乗車だけで集計(各日の最初の乗車と空転は除く)</div>`;
+    }
+  }
+
   // ===== 2. 降車先ランキング(エリア) =====
   html+=TABMARK+"エリア";
   const dstAgg=new Map();
@@ -5896,16 +5945,18 @@ function renderDiaryY(pick){
       <th style="padding:3px 4px;text-align:left;">乗車地</th>
       <th style="padding:3px 4px;text-align:left;">降車地</th>
       <th style="padding:3px 4px;text-align:right;">料金</th>
+      <th style="padding:3px 4px;text-align:right;">時給</th>
       <th style="padding:3px 2px;"></th></tr>`;
+  const wgMap=new Map(wageRows(seqT, br).map(w=>[w.r,w]));
   let prevCool=null, run=0;
   seqT.forEach((r,i)=>{
     const c=CB2.find(x=>shiftHour(r.t)>=x[0]&&shiftHour(r.t)<x[1]);
     const cn=c?c[2]:"";
     if(cn!==prevCool){
       if(prevCool!==null){
-        h+=`<tr><td colspan="5" style="padding:2px 4px;text-align:right;font-size:10px;color:var(--amber);border-bottom:1px solid var(--line);">${prevCool} 小計 ${yen(run)}</td></tr>`;
+        h+=`<tr><td colspan="6" style="padding:2px 4px;text-align:right;font-size:10px;color:var(--amber);border-bottom:1px solid var(--line);">${prevCool} 小計 ${yen(run)}</td></tr>`;
       }
-      h+=`<tr><td colspan="5" style="padding:5px 4px 2px;font-size:10px;color:var(--amber);font-weight:700;">${cn}クール</td></tr>`;
+      h+=`<tr><td colspan="6" style="padding:5px 4px 2px;font-size:10px;color:var(--amber);font-weight:700;">${cn}クール</td></tr>`;
       prevCool=cn; run=0;
     }
     run+=r.f;
@@ -5914,19 +5965,24 @@ function renderDiaryY(pick){
       return sp?`<span title="${sp.n}" style="margin-left:3px;display:inline-block;background:${SP_K[k].col};color:${SP_K[k].txt};border-radius:4px;padding:0 3px;font-weight:900;">${SP_K[k].letter}</span>`:""; }).join("")
       + (reMap[rideOrigKey(r)]?`<span title="修正済み" style="margin-left:2px;">✏️</span>`:"");
     h+=`<tr class="ts-row" data-i="${i}" style="cursor:pointer;border-top:1px solid var(--line);${big?'background:rgba(255,213,79,.08);':''}">
-      <td style="padding:4px;color:var(--muted);">${r.t.slice(0,5)}</td>
+      <td style="padding:4px;color:var(--muted);line-height:1.2;">${r.t.slice(0,5)}${r.et?`<br><span style="font-size:9.5px;">→${r.et}</span>`:""}</td>
       <td style="padding:4px;max-width:96px;overflow:hidden;text-overflow:ellipsis;">${r.p}</td>
       <td style="padding:4px;max-width:96px;overflow:hidden;text-overflow:ellipsis;color:var(--muted);">${r.dst||"—"}</td>
       <td style="padding:4px;text-align:right;font-weight:${big?800:400};color:${big?"#ffd54f":"var(--text)"};font-variant-numeric:tabular-nums;">${yen(r.f)}</td>
+      <td style="padding:4px;text-align:right;font-size:10.5px;font-variant-numeric:tabular-nums;line-height:1.2;">${(()=>{ const w=wgMap.get(r); if(!w||w.perH==null) return `<span style="color:var(--muted)">—</span>`;
+        const v=Math.round(w.perH/10)*10, col=w.first?"var(--muted)":v>=6000?"#7dd87d":v<3000?"#f08080":"var(--text)";
+        return `<span style="color:${col};font-weight:700;">${yen(v)}</span><br><span style="font-size:9px;color:var(--muted);">${w.min}分${w.first?"(実車)":""}</span>`; })()}</td>
       <td style="padding:4px 2px;font-size:9px;color:var(--muted);">${(r.m||"app")==="app"?"配":"流"}${spBadge}</td></tr>`;
   });
   if(prevCool!==null){
-    h+=`<tr><td colspan="5" style="padding:2px 4px;text-align:right;font-size:10px;color:var(--amber);border-bottom:1px solid var(--line);">${prevCool} 小計 ${yen(run)}</td></tr>`;
+    h+=`<tr><td colspan="6" style="padding:2px 4px;text-align:right;font-size:10px;color:var(--amber);border-bottom:1px solid var(--line);">${prevCool} 小計 ${yen(run)}</td></tr>`;
   }
   h+=`<tr><td colspan="3" style="padding:6px 4px;font-weight:700;">合計 ${seqT.length}回</td>
-      <td colspan="2" style="padding:6px 4px;text-align:right;font-weight:800;color:var(--amber);font-size:13px;">${yen(total)}</td></tr>`;
+      <td colspan="3" style="padding:6px 4px;text-align:right;font-weight:800;color:var(--amber);font-size:13px;">${yen(total)}</td></tr>`;
+  h+=`<tr><td colspan="3" style="padding:2px 4px 6px;font-weight:700;">時給(税込)</td>
+      <td colspan="3" style="padding:2px 4px 6px;text-align:right;font-weight:800;color:#7dd8b0;font-size:13px;">${yen(Math.round(total/work*60/10)*10)}<span style="font-size:10px;color:var(--muted);font-weight:400;"> /時・${hm(work)}</span></td></tr>`;
   h+=`</table></div>
-    <div style="font-size:10px;color:var(--muted);margin-top:3px;">配=アプリ配車 / 流=流し　⭐の行は万収　※空転は除いています<br>行をタップすると 🅿️つけ待ち / 🏨ホテル / 🎪施設、✏️乗車の修正(配車⇔流し・料金・乗車地・降車地・削除)、🍶接待(店)の記録ができます</div>`;
+    <div style="font-size:10px;color:var(--muted);margin-top:3px;">配=アプリ配車 / 流=流し　⭐の行は万収　※空転は除いています<br>時刻の下の→は降車時刻。時給 = 料金 ÷ (前の降車〜この降車の分数、休憩は除く)。最初の乗車は実車時間だけ。合計の時給 = 営収 ÷ 営業時間(最初の乗車〜最後の降車−休憩)<br>行をタップすると 🅿️つけ待ち / 🏨ホテル / 🎪施設、✏️乗車の修正(配車⇔流し・料金・乗車地・降車地・削除)、🍶接待(店)の記録ができます</div>`;
 
   const delRows=Object.entries(reMap).filter(([k,v])=>{ if(!v.del) return false; const [d,t]=k.split("|"); return shiftDateStr({d,t})===target; });
   if(delRows.length){
