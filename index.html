@@ -1052,12 +1052,43 @@ function cntTierColor(n){
   return "#b3e5fc";
 }
 // 指標に応じた色(件数が少ないものは薄く=まぐれと区別)
+// 時給→色(単価と同じ10段階。緑=低 → 赤=高)
+function wageTierColor(v){
+  if(v>=9000) return "#c62828";
+  if(v>=8000) return "#e53935";
+  if(v>=7000) return "#f4511e";
+  if(v>=6000) return "#fb8c00";
+  if(v>=5500) return "#ffc107";
+  if(v>=5000) return "#ffee58";
+  if(v>=4500) return "#d4e157";
+  if(v>=4000) return "#9ccc65";
+  if(v>=3000) return "#66bb6a";
+  return "#2e7d32";
+}
+// 乗車ごとの時給の分数(前の降車〜この降車、休憩を除く)。本人の乗車で降車時刻のあるものだけ。営業日の最初の乗車と空転は除く
+let _wageCache=null, _wageKey="";
+function wageOf(r){
+  const bk=localStorage.getItem("break-v1")||"";
+  const key=rides.length+"|"+bk.length+"|"+rides.filter(x=>x.et).length;
+  if(!_wageCache || key!==_wageKey){
+    _wageCache=new Map(); _wageKey=key;
+    let brk={}; try{ brk=JSON.parse(bk)||{}; }catch(e){}
+    const byD=new Map();
+    myRides().forEach(x=>{ if(x.p===x.dst && x.f===1000) return; const d=shiftDateStr(x); if(!byD.has(d)) byD.set(d,[]); byD.get(d).push(x); });
+    byD.forEach((rs,d)=>wageRows(rs,brk[d]).forEach(w=>{ if(w.perH!=null && !w.first) _wageCache.set(w.r,w.min); }));
+  }
+  return _wageCache.get(r)||null;
+}
+function wageAdd(a,r){ const m=wageOf(r); if(m){ a.wf=(a.wf||0)+r.f; a.wm=(a.wm||0)+m; a.wn=(a.wn||0)+1; } }
+const wageVal=a=>a.wm?a.wf/a.wm*60:null;
 function metricColor(a){
+  if(metric==="wage") return a.wm?wageTierColor(wageVal(a)):"#9e9e9e";
   if(metric==="hit") return hitTierColor(a.big/a.n);
   if(metric==="cnt") return cntTierColor(a.n);
   return fareTierColor(a.sum/a.n);
 }
 function metricOpacity(a, base){
+  if(metric==="wage"){ const n=a.wn||0; return n>=5 ? base : n>=3 ? base*0.72 : n>=1 ? base*0.45 : base*0.12; }
   if(metric==="cnt") return base;
   if(metric!=="hit") return base;
   return a.n>=5 ? base : (a.n>=3 ? base*0.72 : base*0.45);
@@ -1119,6 +1150,11 @@ map.on("popupclose",()=>{ ["zoomBtns","heatLegend"].forEach(id=>{ const el=docum
 // ポップアップを開いたらツールチップは閉じる(重なって読めないため)
 map.on("popupopen",e=>{ const src=e.popup._source; if(src && src.closeTooltip) src.closeTooltip(); if(src && src.eachLayer) src.eachLayer(l=>l.closeTooltip&&l.closeTooltip()); });
 function metricTip(name,a){
+  if(metric==="wage"){
+    if(!a.wm) return `${name}<br>時給: 降車時刻のある乗車なし`;
+    return `${name}<br>時給 <b>${yen(Math.round(wageVal(a)/10)*10)}</b>/時 / ${a.wn}件(1本${Math.round(a.wm/a.wn)}分)`
+      + (a.wn<3?"<br><span style='opacity:.7'>※件数が少なく参考値</span>":"");
+  }
   if(metric==="cnt"){
     return `${name}<br><b style="color:${cntTierColor(a.n)}">${a.n}件</b> / 平均 ${yen(Math.round(a.sum/a.n))}`;
   }
@@ -1166,7 +1202,7 @@ function fareTierColor(avg){
 }
 
 // アプリのバージョン(更新のたびに末尾の連番が増えます。同日内の複数回更新も判別可能)
-const APP_VER = "2026.12.02-1";
+const APP_VER = "2026.12.02-2";
 document.getElementById("verTag").textContent = "v" + APP_VER;
 
 // 町丁目境界(chome.json)と区市境界(wards.json)はヒートマップ初回オン時に裏で読み込む
@@ -1202,12 +1238,14 @@ function drawHeat(list){
     const a=byAddr.get(r.p)||{sum:0,n:0,big:0,latS:0,lngS:0,rs:[]};
     a.sum+=r.f; a.n++; a.latS+=r.lat; a.lngS+=r.lng; a.rs.push(r);
     if(r.f>=10000) a.big++;
+    wageAdd(a,r);
     byAddr.set(r.p,a);
   });
   updateQuadTh(list);
   if(metric==="cnt") setCntMax([...byAddr.values()].map(a=>a.n));
   byAddr.forEach((a,name)=>{
     if(metric==="hit" && a.n<2) return; // 1件だけの場所は率が意味を持たない
+    if(metric==="wage" && !a.wm) return; // 時給は降車時刻のある乗車だけ
     if(!showSingles && a.n<2) return;   // 「1回」ボタンで1回だけのエリアを隠す
     const col=metricColor(a);
     const tip=metricTip(name,a);
@@ -7827,8 +7865,8 @@ document.getElementById("btnPredict").onclick=e=>{
 };
 map.on("moveend",()=>{ if(predictOn && heatOn) render(); });
 document.getElementById("btnMetric").onclick=e=>{
-  metric = metric==="fare" ? "cnt" : metric==="cnt" ? "hit" : "fare";
-  const lbl = metric==="hit" ? "万収率" : metric==="cnt" ? "回数" : "単価";
+  metric = metric==="fare" ? "cnt" : metric==="cnt" ? "hit" : metric==="hit" ? "wage" : "fare";
+  const lbl = metric==="wage" ? "時給" : metric==="hit" ? "万収率" : metric==="cnt" ? "回数" : "単価";
   e.target.textContent = "指標: "+lbl;
   e.target.classList.toggle("on", metric!=="fare");
   document.getElementById("legendLabel").textContent = lbl;
@@ -9525,13 +9563,15 @@ function areaSummaryHtml(name, rs, rank, total){
   // 時間帯(3時間ごと。5時始まり)
   const bands=[["5-8",5],["8-11",8],["11-14",11],["14-17",14],["17-20",17],["20-23",20],["23-2",23],["2-5",2]].map(([l,h])=>{
     const sel=rs.filter(r=>{ const hh=+(r.t||"0").slice(0,2); return ((hh-h+24)%24)<3; });
-    return {l, n:sel.length, avg:sel.length?Math.round(sel.reduce((a,r)=>a+r.f,0)/sel.length):0};
+    const wa={}; sel.forEach(r=>wageAdd(wa,r));
+    return {l, n:sel.length, avg:sel.length?Math.round(sel.reduce((a,r)=>a+r.f,0)/sel.length):0, wage:wageVal(wa), wn:wa.wn||0};
   });
   const bmax=Math.max(...bands.map(b=>b.n),1);
   const bandHtml=bands.filter(b=>b.n).map(b=>`<div style="display:flex;align-items:center;gap:5px;font-size:11px;line-height:1.5;">
     <span style="width:44px;white-space:nowrap;color:#8b98ad;">${b.l}時</span>
     <span style="flex:1;height:7px;background:#1f2a3d;border-radius:4px;overflow:hidden;"><span style="display:block;height:100%;width:${b.n/bmax*100}%;background:#f5a623;"></span></span>
-    <span style="width:78px;white-space:nowrap;text-align:right;">${b.n}件 ${yen(b.avg)}</span></div>`).join("");
+    <span style="width:78px;white-space:nowrap;text-align:right;">${b.n}件 ${yen(b.avg)}</span>
+    <span style="width:58px;white-space:nowrap;text-align:right;font-weight:700;color:${b.wage!=null?wageTierColor(b.wage):"#8b98ad"};">${b.wage!=null?yen(Math.round(b.wage/10)*10)+"/h":"—"}</span></div>`).join("");
   // 曜日
   const dn=["日","月","火","水","木","金","土"], dc=[0,0,0,0,0,0,0];
   rs.forEach(r=>{ const w=new Date(r.d+"T00:00").getDay(); if(!isNaN(w)) dc[w]++; });
@@ -9542,7 +9582,7 @@ function areaSummaryHtml(name, rs, rank, total){
   // 最近の乗車
   const recent=[...rs].sort((a,b)=>(b.d+b.t).localeCompare(a.d+a.t)).slice(0,4)
     .map(r=>`<div style="font-size:11px;color:#c5cfdd;">${r.d.slice(5).replace("-","/")} ${r.t} ${r.m==="app"?"📱":"🚕"} ${yen(r.f)}${r.dst?" → "+r.dst:""}</div>`).join("");
-  return `<div style="min-width:230px;">
+  return `<div style="min-width:270px;">
     <b style="font-size:14px;">${name}</b> <span style="font-size:11px;color:#8b98ad;">${rank?rank+"位/"+total:""}</span>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;margin-top:5px;font-size:12px;">
       <div>件数 <b>${n}件</b></div><div>平均 <b>${yen(avg)}</b></div>
@@ -9550,7 +9590,7 @@ function areaSummaryHtml(name, rs, rank, total){
       <div>📱アプリ ${app} / 🚕流し ${n-app}</div><div>乗務日 ${days}日</div>
     </div>
     <div style="font-size:11.5px;margin-top:3px;">最高 <b>${yen(mx.f)}</b> <span style="color:#8b98ad;">${mx.d.slice(5).replace("-","/")} ${mx.t}${mx.dst?" → "+mx.dst:""}</span></div>
-    <div style="margin-top:6px;font-size:11px;color:#8b98ad;">時間帯</div>${bandHtml}
+    <div style="margin-top:6px;font-size:11px;color:#8b98ad;">時間帯(件数・平均・時給)</div>${bandHtml}
     ${dowTxt?`<div style="font-size:11.5px;margin-top:4px;">曜日 ${dowTxt}</div>`:""}
     ${dstTxt?`<div style="font-size:11.5px;margin-top:2px;">行き先 ${dstTxt}</div>`:""}
     <div style="margin-top:5px;font-size:11px;color:#8b98ad;">最近の乗車(最終 ${last.slice(5).replace("-","/")})</div>${recent}
@@ -9571,17 +9611,18 @@ function drawWardRank(){
     list.forEach(r=>{
       const base=r.p.replace(/[0-9]+$/,"");
       const a=agg.get(base);
-      if(a){ a.sum+=r.f; a.n++; if(r.f>=10000) a.big++; a.rs.push(r); }
+      if(a){ a.sum+=r.f; a.n++; if(r.f>=10000) a.big++; a.rs.push(r); wageAdd(a,r); }
     });
   }else{
     list.forEach(r=>{
-      for(const [w,a] of agg){ if(r.p.startsWith(w)){ a.sum+=r.f; a.n++; if(r.f>=10000) a.big++; a.rs.push(r); break; } }
+      for(const [w,a] of agg){ if(r.p.startsWith(w)){ a.sum+=r.f; a.n++; if(r.f>=10000) a.big++; a.rs.push(r); wageAdd(a,r); break; } }
     });
   }
   if(metric==="cnt") setCntMax([...agg.values()].filter(a=>a.n>0).map(a=>a.n));
-  const ranked=[...agg.entries()].filter(([,a])=>a.n>0 && (metric!=="hit"||a.n>=2))
-    .map(([w,a])=>({w, avg:a.sum/a.n, rate:a.big/a.n, n:a.n, big:a.big}))
-    .sort((x,y)=> metric==="hit" ? (y.rate-x.rate)||(y.n-x.n)
+  const ranked=[...agg.entries()].filter(([,a])=>a.n>0 && (metric!=="hit"||a.n>=2) && (metric!=="wage"||a.wm>0))
+    .map(([w,a])=>({w, avg:a.sum/a.n, rate:a.big/a.n, n:a.n, big:a.big, wage:wageVal(a)||0}))
+    .sort((x,y)=> metric==="wage" ? (y.wage-x.wage)
+                : metric==="hit" ? (y.rate-x.rate)||(y.n-x.n)
                 : metric==="cnt" ? (y.n-x.n)
 
                 : y.avg-x.avg);
@@ -9595,7 +9636,9 @@ function drawWardRank(){
     const lay=L.geoJSON(f,{renderer:heatRenderer, bubblingMouseEvents:false,
       style:{color:isBest?"#f5a623":"#5a6a75", weight:isBest?3:1, opacity:isBest?1:.5,
         dashArray:isBest?null:"4 4", fillColor:has?metricColor(st):"#888", fillOpacity:has?metricOpacity(st,.6):.06}});
-    const lbl = metric==="hit"
+    const lbl = metric==="wage"
+      ? (st.wm?`${name} 時給${yen(Math.round(wageVal(st)/10)*10)}・${st.wn}件`:`${name} 時給なし`)
+      : metric==="hit"
       ? `${name} 万収${st.big}/${st.n}件 ${Math.round(st.big/st.n*100)}%`
       : metric==="cnt" ? `${name} ${st.n}件・平均${yen(Math.round(avg))}`
 
@@ -10715,7 +10758,7 @@ function restoreViewState(){
   }
   // 指標
   if(st.metric){ metric=st.metric;
-    const lbl = metric==="hit"?"万収率":metric==="cnt"?"回数":"単価";
+    const lbl = metric==="wage"?"時給":metric==="hit"?"万収率":metric==="cnt"?"回数":"単価";
     const mb=document.getElementById("btnMetric");
     if(mb){ mb.textContent="指標: "+lbl; mb.classList.toggle("on", metric!=="fare"); }
     const ql=document.getElementById("quadLegend"); if(ql) ql.style.display=metric==="cnt"?"flex":"none";
