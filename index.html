@@ -1202,7 +1202,7 @@ function fareTierColor(avg){
 }
 
 // アプリのバージョン(更新のたびに末尾の連番が増えます。同日内の複数回更新も判別可能)
-const APP_VER = "2026.12.03-3";
+const APP_VER = "2026.12.03-4";
 document.getElementById("verTag").textContent = "v" + APP_VER;
 
 // 町丁目境界(chome.json)と区市境界(wards.json)はヒートマップ初回オン時に裏で読み込む
@@ -2948,7 +2948,7 @@ function renderDemandBoard(){
     const d=boardDay? new Date(boardDay+"T12:00:00") : (()=>{const t=new Date(); if(t.getHours()<5)t.setDate(t.getDate()-1); return t;})();
     const ds2=dsOf(d);
     const st=(typeof shiftTypeOf==="function")?shiftTypeOf(ds2):"";
-    const stCol = st==="出番"?"var(--amber)":st==="明け"?"#7db3f0":"#f08080";
+    const stCol = st==="出番"?"var(--amber)":st==="明け"?"#7db3f0":st==="調整日"?"#b39ddb":"#f08080";
     lab.innerHTML=`${d.getMonth()+1}/${d.getDate()}(${D_DN[d.getDay()]})`
       + (isHoliday(ds2)?' <span style="color:#f08080;font-size:11px;">祝日</span>':'')
       + (st?` <span style="color:${stCol};font-size:12px;">${st}</span>`:'')
@@ -6040,6 +6040,9 @@ function renderDiaryY(pick){
 // 隔日勤務のサイクル(出番→明け→出番→明け→公休)
 let nextShiftOverride=null;
 const SHIFT_PAT=["出番","明け","出番","明け","公休"];
+// 調整日(会社の休み)。この日はサイクルを止めて「調整日」とし、翌日から1日ずつ後ろにずらす
+const ADJ_DAYS=["2027-01-01"];
+function adjCount(a,b){ return ADJ_DAYS.filter(x=>x>a&&x<b).length; } // a〜bの間(両端を除く)の調整日の数
 function dsOf(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 function shiftAnchorInfo(){ // サイクル基準(手動設定 > 直近の乗務日)と、その日がサイクル何番目の出番か
   let s=localStorage.getItem("shift-anchor");
@@ -6051,14 +6054,16 @@ function shiftAnchorInfo(){ // サイクル基準(手動設定 > 直近の乗務
   const last=days[days.length-1];
   let off=0;
   if(days.length>=2){
-    const gap=Math.round((new Date(last+"T12:00:00")-new Date(days[days.length-2]+"T12:00:00"))/86400000);
+    const gap=Math.round((new Date(last+"T12:00:00")-new Date(days[days.length-2]+"T12:00:00"))/86400000)-adjCount(days[days.length-2],last);
     if(gap===2) off=2; // 前の乗務が2日前 → 直近は2回目の出番(次は公休を挟む)
   }
   return {ds:last, off};
 }
 function shiftTypeOf(ds){
+  if(ADJ_DAYS.includes(ds)) return "調整日";
   const a=shiftAnchorInfo();
-  const diff=Math.round((new Date(ds+"T12:00:00")-new Date(a.ds+"T12:00:00"))/86400000);
+  let diff=Math.round((new Date(ds+"T12:00:00")-new Date(a.ds+"T12:00:00"))/86400000);
+  diff+= ds>a.ds ? -adjCount(a.ds,ds) : adjCount(ds,a.ds); // 調整日の分だけサイクルを後ろにずらす
   return SHIFT_PAT[(((diff+a.off)%5)+5)%5];
 }
 function nextShiftDate(){
@@ -7620,7 +7625,7 @@ function renderForecast(ds){
   const same=[...byDay.keys()].filter(d=>dDow(d)===f.dw);
   const d=new Date(ds+"T12:00:00");
   const st=shiftTypeOf(ds);
-  const stCol = st==="出番" ? "var(--amber)" : st==="明け" ? "#7db3f0" : "#f08080";
+  const stCol = st==="出番" ? "var(--amber)" : st==="明け" ? "#7db3f0" : st==="調整日" ? "#b39ddb" : "#f08080";
   let h=`<div style="font-size:13px;color:var(--muted);">${d.getMonth()+1}/${d.getDate()}(${D_DN[f.dw]})${isHoliday(ds)?" ・祝日":""}
     <span style="color:${stCol};font-weight:700;margin-left:6px;">${st}</span></div>
     <div style="font-size:20px;font-weight:800;color:${f.col};margin:2px 0 8px;">${f.label}</div>`;
@@ -7705,6 +7710,8 @@ function renderDiaryC(){
       ? "background:rgba(245,166,35,.16);border:1px solid rgba(245,166,35,.55);color:var(--amber);"
       : type==="明け"
       ? "background:rgba(125,179,240,.10);border:1px solid rgba(125,179,240,.3);color:#7db3f0;"
+      : type==="調整日"
+      ? "background:rgba(179,157,219,.14);border:1px solid rgba(179,157,219,.5);color:#b39ddb;"
       : "background:rgba(240,128,128,.10);border:1px solid rgba(240,128,128,.3);color:#f08080;";
     const todayRing = ds===today? "box-shadow:0 0 0 1.5px #fff inset;" : "";
     const amt = worked? `<div style="font-size:8px;color:var(--text);">${(dTotal(byDay.get(ds))/10000).toFixed(1)}万</div>` : "";
@@ -7715,7 +7722,7 @@ function renderDiaryC(){
   }
   h+=`</div>
   <div style="font-size:10px;color:var(--muted);margin-top:8px;line-height:1.6;">
-  🟠出番 🔵明け 🔴公休。過去の🟠は実際の乗務記録(タップで動線を表示)。<br>
+  🟠出番 🔵明け 🔴公休 🟣調整日(会社の休み・サイクルを1日後ろにずらす)。過去の🟠は実際の乗務記録(タップで動線を表示)。<br>
   日付をタップすると需要予測が見られます(実績のある日は動線を表示)。</div>`;
   return h;
 }
