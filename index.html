@@ -1202,7 +1202,7 @@ function fareTierColor(avg){
 }
 
 // アプリのバージョン(更新のたびに末尾の連番が増えます。同日内の複数回更新も判別可能)
-const APP_VER = "2026.12.03-4";
+const APP_VER = "2026.12.06-1";
 document.getElementById("verTag").textContent = "v" + APP_VER;
 
 // 町丁目境界(chome.json)と区市境界(wards.json)はヒートマップ初回オン時に裏で読み込む
@@ -10071,6 +10071,30 @@ const AT_SHADES={best:["#f06262","#c62828","#ffb3b3"],kaiten:["#ffd54f","#e0a400
 const AT_KN0={best:"⭐ 単価も回転も強い",kaiten:"🔄 回転型",tanka:"💴 単価型",mid:"平均並み",weak:"▽ 弱い"};
 const AT_KN_D={best:"⭐ すぐ乗れて次も高い",kaiten:"🔄 すぐ乗れる",tanka:"💴 待つが次が高い",mid:"平均並み",weak:"▽ つかまりにくい"};
 const AT_KN=new Proxy({},{get:(o,k)=>(atBase==="drop"?AT_KN_D:AT_KN0)[k]});
+// ===== 分類の根拠(なぜ回転型・単価型なのか)を全体平均と比べて文章にする =====
+let atAvg=null;
+const atPct=(a,b)=>b>0?Math.round(a/b*100):0;
+const atM=m=>Math.round(m)+"分", atY=y=>"¥"+Math.round(y).toLocaleString();
+function atWhyText(x){
+  const A=atAvg; if(!A) return "";
+  if(x.mode==="drop"){
+    const w=`空車${atM(x.cyc)}(平均${atM(A.W)}の${atPct(x.cyc,A.W)}%)`, u=`次の1本${atY(x.u)}(平均の${atPct(x.u,A.U)}%)`;
+    if(x.k==="best") return `空車が平均の8割以下 → ${w}、さらに${u}で1.1倍以上`;
+    if(x.k==="kaiten") return `空車が平均の8割以下 → ${w}。${AT_QUICK}分以内に乗れた率${Math.round(x.q*100)}%(全体${Math.round(A.Q*100)}%)`;
+    if(x.k==="tanka") return `空車は短くない(${w})が、${u}で1.2倍以上`;
+    if(x.k==="weak") return `空車が平均の1.25倍以上 → ${w}`;
+    return `${w}・${u}`;
+  }
+  const hr=`時給${atY(x.hr)}(平均${atY(A.H)}の${atPct(x.hr,A.H)}%)`, u=`単価${atY(x.u)}(平均${atY(A.U)}の${atPct(x.u,A.U)}%)`;
+  const cyc=`1本${atM(x.cyc)}(平均${atM(A.C)})`;
+  const sp=x.idle!=null?` ＝ 乗車中${atM(x.run)}＋空車${atM(x.idle)}(平均は乗車中${atM(A.RUN)}＋空車${atM(A.IDLE)}${x.ni<x.n?`・降車時刻あり${x.ni}本で計算`:""})`:" (降車時刻がなく内訳は不明)";
+  if(x.k==="kaiten") return `時給が平均以上なので回転型 → ${hr}。単価は${atY(x.u)}で平均の${atPct(x.u,A.U)}%(1.1倍未満)なので、稼げている理由は回転。${cyc}${sp}`;
+  if(x.k==="best") return `単価も時給も平均の1.1倍以上 → ${u}、${hr}。${cyc}${sp}`;
+  if(x.k==="tanka") return `単価が1.1倍以上 → ${u}。ただし時給は${atY(x.hr)}で平均の${atPct(x.hr,A.H)}%(1.1倍未満)。戻りに時間がかかる。${cyc}${sp}`;
+  if(x.k==="weak") return `時給が平均の8割未満 → ${hr}。${cyc}${sp}`;
+  return `${hr}・${u}。${cyc}${sp}`;
+}
+function atWhyHtml(x){ const t=atWhyText(x); return t?`<div style="font-size:11px;color:#c9d3e3;margin-top:3px;line-height:1.5;"><b style="color:#b39ddb;">根拠</b> ${t}</div>`:""; }
 function renderAtype(){
   const body=document.getElementById("atypeBody"); if(!body) return;
   if(atUnit==="km1"&&!KM1){ body.innerHTML=`<div style="padding:14px;color:var(--muted);">1km圏のエリアを読み込み中…</div>`; atLoadKm1().then(j=>{ if(!j){ atUnit="town"; } renderAtype(); }); return; }
@@ -10093,7 +10117,9 @@ function renderAtype(){
     }
     rs.forEach((x,i)=>{ let c=i+1<rs.length?(rs[i+1].ts-x.ts)/60000:null; if(c!=null&&(c>AT_GAP||c<=0)) c=null;
       const hh=new Date(x.ts).getHours()+new Date(x.ts).getMinutes()/60;
-      recs.push({g:atGroup(x.r.p),f:+x.r.f||0,c,h:hh<5?hh+24:hh,r:x.r}); }); });
+      // 回転の根拠用: 1本あたり(c)を「乗車中(run)」と「次を拾うまでの空車(idle)」に分ける(降車時刻がある乗車だけ)
+      let run=null, idle=null; if(c!=null){ const dt=atDropTs(x.r,x.ts); if(dt!=null){ const rr=(dt-x.ts)/60000; if(rr>=0&&rr<=c){ run=rr; idle=c-rr; } } }
+      recs.push({g:atGroup(x.r.p),f:+x.r.f||0,c,run,idle,h:hh<5?hh+24:hh,r:x.r}); }); });
   const DROP=atBase==="drop";
   // クールで絞る(乗車した時刻で判定。1本あたりの時間は次の乗車までなので、クールをまたぐこともある)
   const cr=atCoolOf(atCool);
@@ -10113,6 +10139,8 @@ function renderAtype(){
   const Q=DROP&&recs.length?recs.filter(x=>x.w<=AT_QUICK).length/recs.length:0;
   const eff=v=>{ const e=v.filter(x=>x.nrun!=null&&x.wa+x.na>0); return e.length?e.reduce((s,x)=>s+x.fa,0)/e.reduce((s,x)=>s+x.wa+x.na,0)*60:0; };
   const E=DROP?eff(recs):0;
+  const ri=recs.filter(x=>x.idle!=null), RUN=ri.length?ri.reduce((s,x)=>s+x.run,0)/ri.length:0, IDLE=ri.length?ri.reduce((s,x)=>s+x.idle,0)/ri.length:0;
+  atAvg={U,H,C,W,Q,E,RUN,IDLE,drop:DROP};   // 根拠の表示に使う全体平均
   const agg=new Map(); recs.forEach(x=>{ if(!agg.has(x.g)) agg.set(x.g,[]); agg.get(x.g).push(x); });
   atRecsByG=agg;   // エリアを押した時の実績一覧に使う
   const minN=1;   // 1本でも表示する。AT_FEW本未満は「データ少(参考)」と明記し、地図では薄い点線で塗る
@@ -10128,7 +10156,8 @@ function renderAtype(){
     const r5=v.filter(x=>x.f>=5000).length/v.length, big=v.filter(x=>x.f>=10000).length;
     let k;
     if(u>=U*1.1&&hr>=H*1.1) k="best"; else if(u>=U*1.1) k="tanka"; else if(hr>=H) k="kaiten"; else if(hr<H*0.8) k="weak"; else k="mid";
-    return {g,lab:atLab(g,v,false),n:v.length,u,cyc,hr,r5,big,k};
+    const vi=v.filter(x=>x.idle!=null), run=vi.length?vi.reduce((s,x)=>s+x.run,0)/vi.length:null, idle=vi.length?vi.reduce((s,x)=>s+x.idle,0)/vi.length:null;
+    return {g,lab:atLab(g,v,false),n:v.length,u,cyc,hr,r5,big,k,run,idle,ni:vi.length};
   }).sort((a,b)=>((b.n>=AT_FEW)-(a.n>=AT_FEW))||(b.hr-a.hr));   // データが十分なエリアを先に、その中で時給順
   if(atUnit==="town"){ const cnt=new Map(); rowsA.forEach(x=>cnt.set(x.lab,(cnt.get(x.lab)||0)+1));
     rowsA.forEach(x=>{ if(cnt.get(x.lab)>1) x.lab=x.g; }); }   // 同じ町名が別の区にあるときは区名つきで出す
@@ -10169,6 +10198,7 @@ function renderAtype(){
      <div class="at-map" data-g="${x.g}" style="padding:7px 0;border-bottom:1px solid var(--line);cursor:pointer;">
       <div style="display:flex;align-items:center;gap:6px;"><span style="width:12px;height:12px;border-radius:3px;background:${col};flex:none;"></span><b style="font-size:13px;flex:1;">${x.lab||x.g} <span style="font-size:11px;">🗺</span></b><b style="font-size:14px;color:${col};">¥${Math.round(x.hr).toLocaleString()}/h</b></div>
       <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${DROP?`空車 ${Math.round(x.cyc)}分 ・ 次の1本 ¥${Math.round(x.u).toLocaleString()}`:`単価 ¥${Math.round(x.u).toLocaleString()} ・ 1本 ${Math.round(x.cyc)}分`} ・ ${x.n}${DROP?"回":"本"}${x.n<AT_FEW?` <b style="color:#ffb74d;">⚠データ少(参考)</b>`:x.n<8?" (少なめ)":""}</div>
+      ${atWhyHtml(x)}
      </div>`; }).join("")+`</div>`;
     }
   } else
@@ -10179,6 +10209,7 @@ function renderAtype(){
     h+=`<div style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:2px 10px;">`+L.map(x=>`
      <div class="at-map" data-g="${x.g}" style="padding:7px 0;border-bottom:1px solid var(--line);cursor:pointer;">
       <div style="display:flex;align-items:baseline;gap:6px;"><b style="font-size:13px;flex:1;">${x.lab||x.g} <span style="font-size:11px;">🗺</span></b><b style="font-size:14px;color:${col};">${DROP?`空車 ${Math.round(x.cyc)}分`:`¥${Math.round(x.hr).toLocaleString()}/h`}</b></div>
+      ${atWhyHtml(x)}
       ${DROP?`<div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${AT_QUICK}分以内 ${Math.round(x.q*100)}% ・ 次の1本 ¥${Math.round(x.u).toLocaleString()} ・ 降車後時給 ¥${Math.round(x.hr).toLocaleString()} ・ ${x.n}回${x.n<AT_FEW?` <b style="color:#ffb74d;">⚠データ少(参考)</b>`:x.n<8?" (少なめ)":""}</div>`:`<div style="font-size:11.5px;color:var(--muted);margin-top:2px;">単価 ¥${Math.round(x.u).toLocaleString()} ・ 1本 ${Math.round(x.cyc)}分 ・ 5千円以上 ${Math.round(x.r5*100)}%${x.big?` ・ 万収${x.big}`:""} ・ ${x.n}本${x.n<AT_FEW?` <b style="color:#ffb74d;">⚠データ少(参考)</b>`:x.n<8?" (少なめ)":""}</div>`}
      </div>`).join("")+`</div>`;
   });
@@ -10228,7 +10259,8 @@ function atShowRides(g){
        <span style="color:var(--muted);">${d.slice(5).replace("-","/")}(${dw}) ${r.t||""}</span>
        <span style="font-size:10.5px;color:${(r.m||"app")==="app"?"#7db3f0":"#ffcc80"};">${(r.m||"app")==="app"?"配車":"流し"}</span>
        <span style="font-size:10.5px;color:var(--muted);">${me?"自分":(r.drv||"")}</span></div>
-      <div>${r.p||"?"} → ${r.dst||"?"}</div></div>`; };
+      <div>${r.p||"?"} → ${r.dst||"?"}</div>
+      <div style="font-size:11px;color:var(--muted);">${x.c?`次の乗車まで<b style="color:${x.idle!=null&&x.idle<=AT_QUICK?"#7dd87d":"var(--text)"};">${Math.round(x.c)}分</b>${x.idle!=null?`(乗車中${Math.round(x.run)}分＋空車${Math.round(x.idle)}分)`:""}`:"次の乗車まで: その日の最後の乗車か、"+AT_GAP+"分超の空白(休憩)で対象外"}</div></div>`; };
   const rowD=x=>{ const r=x.r, n=x.nr, d=r.d||"", dw=d?D_DN[new Date(d+"T12:00:00").getDay()]:"", me=!r.drv||normName(r.drv)===normName(MY_NAME);
     return `<div style="padding:5px 0;border-top:1px solid var(--line);font-size:12px;line-height:1.45;">
       <div style="display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;">
@@ -10240,6 +10272,7 @@ function atShowRides(g){
      <b style="font-size:13.5px;">${atLab(g,v,DR)}</b><span style="font-size:11px;color:var(--muted);">${cn}${DR?`・降車${v.length}回・空車平均${v.length?Math.round(v.reduce((s,x)=>s+x.w,0)/v.length):0}分`:`・${v.length}本・平均¥${v.length?Math.round(tot/v.length).toLocaleString():0}`}</span>
      <span style="flex:1"></span><span id="atRideClose" style="cursor:pointer;color:var(--muted);font-weight:700;font-size:18px;padding:0 4px;">✕</span></div>
    ${v.length<AT_FEW?`<div style="font-size:11px;color:#ffb74d;margin-top:2px;">⚠データ少(参考)</div>`:""}
+   ${(()=>{ const x=(atRows||[]).find(y=>y.g===g); return x&&!atPainted?atWhyHtml(x):x&&atPainted&&atPainted.recs===atRecsByG?atWhyHtml(x):""; })()}
    <div style="overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;margin-top:5px;">${v.length?v.map(DR?rowD:row).join(""):`<div style="font-size:12px;color:var(--muted);padding:8px 0;">実績がありません</div>`}</div>`;
   pn.style.display="flex";
   document.getElementById("atRideClose").onclick=()=>{ pn.style.display="none"; };
