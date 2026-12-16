@@ -1202,7 +1202,7 @@ function fareTierColor(avg){
 }
 
 // アプリのバージョン(更新のたびに末尾の連番が増えます。同日内の複数回更新も判別可能)
-const APP_VER = "2026.12.06-1";
+const APP_VER = "2026.12.16-1";
 document.getElementById("verTag").textContent = "v" + APP_VER;
 
 // 町丁目境界(chome.json)と区市境界(wards.json)はヒートマップ初回オン時に裏で読み込む
@@ -9560,6 +9560,30 @@ document.getElementById("btnWards").onclick=e=>{
   if(areaMode===2 && !townsData) ensureTowns();
   render();
 };
+// ===== 🕐 拾うまでの時間の目安(エリア別) =====
+// 乗車ごとに「同じ乗務の直前の降車 → この乗車」までの空車時間(分)を出す。90分を超える空白は休憩・回送とみなして除外
+// 降車時刻(dropoff_time)が入っている乗車の次の1本だけが対象
+function waitBeforeMap(){
+  const m=new Map(), by=new Map();
+  rides.forEach(r=>{ const k=shiftDateStr(r)+"|"+normName(r.drv||MY_NAME); if(!by.has(k)) by.set(k,[]); by.get(k).push(r); });
+  by.forEach(rs=>{ const a=rs.map(r=>({r,ts:new Date(r.d+"T"+String(r.t||"12:00").padStart(5,"0")+":00").getTime()})).filter(x=>!isNaN(x.ts)).sort((x,y)=>x.ts-y.ts);
+    for(let i=1;i<a.length;i++){ const dt=atDropTs(a[i-1].r,a[i-1].ts); if(dt==null) continue;
+      const w=(a[i].ts-dt)/60000; if(w>=0&&w<=AT_GAP) m.set(a[i].r,w); } });
+  return m;
+}
+// 分のリストから目安(中央値)と、だいたいの幅(早い1/4〜遅い1/4)を出す
+function waitStats(ws){
+  if(!ws.length) return null;
+  const t=ws.slice().sort((a,b)=>a-b), q=p=>t[Math.min(t.length-1,Math.floor((t.length-1)*p+0.5))];
+  return {n:t.length, med:q(0.5), lo:q(0.25), hi:q(0.75), q10:t.filter(w=>w<=10).length/t.length};
+}
+function waitColor(m){ return m<=8?"#7dd87d":m<=15?"#ffd54f":m<=25?"#ffb74d":"#f08080"; }
+function waitText(st, short){
+  if(!st) return "";
+  const c=waitColor(st.med), few=st.n<5?` <b style="color:#ffb74d;">⚠データ少(参考)</b>`:"";
+  if(short) return `🕐 拾うまで <b style="color:${c};">約${Math.round(st.med)}分</b><span style="font-size:10.5px;">(${Math.round(st.lo)}〜${Math.round(st.hi)}分)</span>${few}`;
+  return `🕐 拾うまでの目安 <b style="color:${c};">約${Math.round(st.med)}分</b> <span style="color:#8b98ad;">だいたい${Math.round(st.lo)}〜${Math.round(st.hi)}分・10分以内${Math.round(st.q10*100)}%・${st.n}回</span>${few}`;
+}
 // 町・区の営業実績まとめ(今のフィルター条件の乗車で集計)
 function areaSummaryHtml(name, rs, rank, total){
   const n=rs.length, sum=rs.reduce((a,r)=>a+r.f,0), avg=Math.round(sum/n);
@@ -9567,6 +9591,7 @@ function areaSummaryHtml(name, rs, rank, total){
   const mx=rs.reduce((a,r)=>r.f>a.f?r:a,rs[0]);
   const days=new Set(rs.map(r=>r.d)).size;
   const last=rs.map(r=>r.d).sort().pop();
+  const wbm=waitBeforeMap(), wst=waitStats(rs.map(r=>wbm.get(r)).filter(w=>w!=null));
   // 時間帯(3時間ごと。5時始まり)
   const bands=[["5-8",5],["8-11",8],["11-14",11],["14-17",14],["17-20",17],["20-23",20],["23-2",23],["2-5",2]].map(([l,h])=>{
     const sel=rs.filter(r=>{ const hh=+(r.t||"0").slice(0,2); return ((hh-h+24)%24)<3; });
@@ -9596,12 +9621,13 @@ function areaSummaryHtml(name, rs, rank, total){
       <div>合計 <b>${yen(sum)}</b></div><div>万収 <b>${big}件</b> (${Math.round(big/n*100)}%)</div>
       <div>📱アプリ ${app} / 🚕流し ${n-app}</div><div>乗務日 ${days}日</div>
     </div>
+    ${wst?`<div style="font-size:12px;margin-top:4px;">${waitText(wst)}</div>`:`<div style="font-size:11px;margin-top:4px;color:#8b98ad;">🕐 拾うまでの目安: 降車時刻のある記録がまだありません</div>`}
     <div style="font-size:11.5px;margin-top:3px;">最高 <b>${yen(mx.f)}</b> <span style="color:#8b98ad;">${mx.d.slice(5).replace("-","/")} ${mx.t}${mx.dst?" → "+mx.dst:""}</span></div>
     <div style="margin-top:6px;font-size:11px;color:#8b98ad;">時間帯(件数・平均・時給)</div>${bandHtml}
     ${dowTxt?`<div style="font-size:11.5px;margin-top:4px;">曜日 ${dowTxt}</div>`:""}
     ${dstTxt?`<div style="font-size:11.5px;margin-top:2px;">行き先 ${dstTxt}</div>`:""}
     <div style="margin-top:5px;font-size:11px;color:#8b98ad;">最近の乗車(最終 ${last.slice(5).replace("-","/")})</div>${recent}
-    <div style="margin-top:4px;font-size:10px;color:#8b98ad;">※今のフィルター条件(曜日・時間帯など)で集計</div>
+    <div style="margin-top:4px;font-size:10px;color:#8b98ad;">※今のフィルター条件(曜日・時間帯など)で集計。拾うまで = 直前の降車からこの町で乗せるまでの空車時間(移動を含む・${AT_GAP}分超は休憩とみなし除外)</div>
   </div>`;
 }
 function drawWardRank(){
@@ -10121,6 +10147,7 @@ function renderAtype(){
       let run=null, idle=null; if(c!=null){ const dt=atDropTs(x.r,x.ts); if(dt!=null){ const rr=(dt-x.ts)/60000; if(rr>=0&&rr<=c){ run=rr; idle=c-rr; } } }
       recs.push({g:atGroup(x.r.p),f:+x.r.f||0,c,run,idle,h:hh<5?hh+24:hh,r:x.r}); }); });
   const DROP=atBase==="drop";
+  const wbm=DROP?null:waitBeforeMap();   // 乗せた場所で見るとき: その町で拾うまでの空車時間
   // クールで絞る(乗車した時刻で判定。1本あたりの時間は次の乗車までなので、クールをまたぐこともある)
   const cr=atCoolOf(atCool);
   if(atCool!=="all"){ const keep=recs.filter(x=>x.h>=cr[2]&&x.h<cr[3]); recs.length=0; recs.push(...keep); }
@@ -10156,8 +10183,9 @@ function renderAtype(){
     const r5=v.filter(x=>x.f>=5000).length/v.length, big=v.filter(x=>x.f>=10000).length;
     let k;
     if(u>=U*1.1&&hr>=H*1.1) k="best"; else if(u>=U*1.1) k="tanka"; else if(hr>=H) k="kaiten"; else if(hr<H*0.8) k="weak"; else k="mid";
+    const wst=waitStats(v.map(x=>wbm.get(x.r)).filter(w=>w!=null));
     const vi=v.filter(x=>x.idle!=null), run=vi.length?vi.reduce((s,x)=>s+x.run,0)/vi.length:null, idle=vi.length?vi.reduce((s,x)=>s+x.idle,0)/vi.length:null;
-    return {g,lab:atLab(g,v,false),n:v.length,u,cyc,hr,r5,big,k,run,idle,ni:vi.length};
+    return {g,lab:atLab(g,v,false),n:v.length,u,cyc,hr,r5,big,k,run,idle,ni:vi.length,wst};
   }).sort((a,b)=>((b.n>=AT_FEW)-(a.n>=AT_FEW))||(b.hr-a.hr));   // データが十分なエリアを先に、その中で時給順
   if(atUnit==="town"){ const cnt=new Map(); rowsA.forEach(x=>cnt.set(x.lab,(cnt.get(x.lab)||0)+1));
     rowsA.forEach(x=>{ if(cnt.get(x.lab)>1) x.lab=x.g; }); }   // 同じ町名が別の区にあるときは区名つきで出す
@@ -10198,6 +10226,7 @@ function renderAtype(){
      <div class="at-map" data-g="${x.g}" style="padding:7px 0;border-bottom:1px solid var(--line);cursor:pointer;">
       <div style="display:flex;align-items:center;gap:6px;"><span style="width:12px;height:12px;border-radius:3px;background:${col};flex:none;"></span><b style="font-size:13px;flex:1;">${x.lab||x.g} <span style="font-size:11px;">🗺</span></b><b style="font-size:14px;color:${col};">¥${Math.round(x.hr).toLocaleString()}/h</b></div>
       <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${DROP?`空車 ${Math.round(x.cyc)}分 ・ 次の1本 ¥${Math.round(x.u).toLocaleString()}`:`単価 ¥${Math.round(x.u).toLocaleString()} ・ 1本 ${Math.round(x.cyc)}分`} ・ ${x.n}${DROP?"回":"本"}${x.n<AT_FEW?` <b style="color:#ffb74d;">⚠データ少(参考)</b>`:x.n<8?" (少なめ)":""}</div>
+      ${!DROP&&x.wst?`<div style="font-size:12px;margin-top:2px;">${waitText(x.wst,true)}</div>`:""}
       ${atWhyHtml(x)}
      </div>`; }).join("")+`</div>`;
     }
@@ -10209,11 +10238,13 @@ function renderAtype(){
     h+=`<div style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:2px 10px;">`+L.map(x=>`
      <div class="at-map" data-g="${x.g}" style="padding:7px 0;border-bottom:1px solid var(--line);cursor:pointer;">
       <div style="display:flex;align-items:baseline;gap:6px;"><b style="font-size:13px;flex:1;">${x.lab||x.g} <span style="font-size:11px;">🗺</span></b><b style="font-size:14px;color:${col};">${DROP?`空車 ${Math.round(x.cyc)}分`:`¥${Math.round(x.hr).toLocaleString()}/h`}</b></div>
+      ${!DROP&&x.wst?`<div style="font-size:12px;margin-top:2px;">${waitText(x.wst,true)}</div>`:""}
       ${atWhyHtml(x)}
       ${DROP?`<div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${AT_QUICK}分以内 ${Math.round(x.q*100)}% ・ 次の1本 ¥${Math.round(x.u).toLocaleString()} ・ 降車後時給 ¥${Math.round(x.hr).toLocaleString()} ・ ${x.n}回${x.n<AT_FEW?` <b style="color:#ffb74d;">⚠データ少(参考)</b>`:x.n<8?" (少なめ)":""}</div>`:`<div style="font-size:11.5px;color:var(--muted);margin-top:2px;">単価 ¥${Math.round(x.u).toLocaleString()} ・ 1本 ${Math.round(x.cyc)}分 ・ 5千円以上 ${Math.round(x.r5*100)}%${x.big?` ・ 万収${x.big}`:""} ・ ${x.n}本${x.n<AT_FEW?` <b style="color:#ffb74d;">⚠データ少(参考)</b>`:x.n<8?" (少なめ)":""}</div>`}
      </div>`).join("")+`</div>`;
   });
   if(DROP) h+=`<div style="font-size:10.5px;color:var(--muted);margin-top:12px;line-height:1.6;">降ろした場所で見る = 客を降ろした町ごとに、降車時刻から次の客を乗せるまでの空車時間を集計(降車時刻が入っている乗車だけ。${AT_GAP}分を超える空白は休憩・回送とみなして除外)。クールは降ろした時刻で判定。次の1本 = その後に乗せた客の料金。降車後時給 = 次の料金 ÷ (空車時間+次の乗車時間)。分類は平均との比較(🔄空車が平均の8割以下/⭐さらに次の単価が平均の1.1倍以上/💴次の単価が1.2倍以上/▽空車が平均の1.25倍以上)。</div>`;
+  if(!DROP) h+=`<div style="font-size:10.5px;color:var(--muted);margin-top:12px;line-height:1.6;">🕐 拾うまで = 直前の客を降ろしてから、そのエリアで次の客を乗せるまでの空車時間。約○分は真ん中の値(中央値)、カッコ内は「早い4分の1〜遅い4分の1」の幅。降ろした場所からの移動時間も含みます。降車時刻のある乗車だけで計算し、${AT_GAP}分を超える空白は休憩・回送として除外。</div>`;
   h+=`<div style="font-size:10.5px;color:var(--muted);margin-top:12px;line-height:1.6;">平日 = その日も翌日も平日(主に月〜木)。金曜型 = 平日で翌日が土日祝(金曜・祝日の前日)。土曜型 = 土日祝で翌日も休み(土曜・連休中)。日曜型 = 土日祝で翌日が平日(日曜・連休最終日)。乗務日は朝5時で区切っています。1本あたり = その乗車から次の乗車までの時間(乗車中+空車)。${AT_GAP}分を超える空白は休憩・回送とみなして外しています。時給換算 = 売上 ÷ 1本あたりの時間。分類は平均との比較(⭐単価も時給も平均の1.1倍以上/💴単価だけ1.1倍以上/🔄時給が平均以上/▽時給が平均の8割未満)。金額は税込。</div>`;
   body.innerHTML=h;
   body.querySelectorAll(".at-sel").forEach(b=>b.onclick=()=>{
