@@ -1202,7 +1202,7 @@ function fareTierColor(avg){
 }
 
 // アプリのバージョン(更新のたびに末尾の連番が増えます。同日内の複数回更新も判別可能)
-const APP_VER = "2026.12.17-1";
+const APP_VER = "2026.12.17-2";
 document.getElementById("verTag").textContent = "v" + APP_VER;
 
 // 町丁目境界(chome.json)と区市境界(wards.json)はヒートマップ初回オン時に裏で読み込む
@@ -9042,6 +9042,7 @@ function spRenderList(k){
   el.querySelectorAll(".sp-row2").forEach(row=>row.onclick=()=>{
     const x=st[+row.dataset.i]; if(!x) return;
     pn.style.display="none"; SP_LIST[k]=false;
+    pauseFollow();   // 追尾中だと現在地に引き戻されるので、追尾を一時解除してから移動する(ポップアップを閉じて10秒で追尾に戻る)
     map.setView([x.s.lat,x.s.lng],16);
     setTimeout(()=>spPopupOpen(x),350);
   });
@@ -9330,6 +9331,7 @@ function openSpAna(k){
     p.style.display="none"; showTab("map");
     if(!SP_ON[spAnaK]){ SP_ON[spAnaK]=true; const bt=document.getElementById(SP_BTN[spAnaK]); if(bt) bt.classList.add("on"); }
     SP_LIST[spAnaK]=false; spDraw(spAnaK);
+    pauseFollow();
     map.setView([x.s.lat,x.s.lng],16); setTimeout(()=>spPopupOpen(x),350);
   });
 }
@@ -9774,6 +9776,11 @@ function syncCenterBtn(){
   const on = watchId!==null && follow;
   b.style.color = on ? "var(--amber)" : "var(--text)";
   b.style.borderColor = on ? "var(--amber)" : "var(--line)";
+}
+// 一覧から地点へ飛ぶときなど、プログラムで地図を動かす前に追尾を一時解除する
+function pauseFollow(){
+  if(watchId!==null && follow){ follow=false; btnGps.textContent="再センター"; syncCenterBtn(); }
+  if(watchId!==null) scheduleRefollow();
 }
 // 手で動かしたあと、触らずに10秒たったら自動で追尾に戻る(常に追従)
 let refollowTimer=null;
