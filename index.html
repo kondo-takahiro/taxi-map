@@ -1202,7 +1202,7 @@ function fareTierColor(avg){
 }
 
 // アプリのバージョン(更新のたびに末尾の連番が増えます。同日内の複数回更新も判別可能)
-const APP_VER = "2026.12.16-1";
+const APP_VER = "2026.12.17-1";
 document.getElementById("verTag").textContent = "v" + APP_VER;
 
 // 町丁目境界(chome.json)と区市境界(wards.json)はヒートマップ初回オン時に裏で読み込む
@@ -6010,7 +6010,8 @@ function renderDiaryY(pick){
       <td style="padding:4px;text-align:right;font-size:10.5px;font-variant-numeric:tabular-nums;line-height:1.2;">${(()=>{ const w=wgMap.get(r); if(!w||w.perH==null) return `<span style="color:var(--muted)">—</span>`;
         const v=Math.round(w.perH/10)*10, col=w.first?"var(--muted)":v>=6000?"#7dd87d":v<3000?"#f08080":"var(--text)";
         return `<span style="color:${col};font-weight:700;">${yen(v)}</span><br><span style="font-size:9px;color:var(--muted);">${w.min}分${w.first?"(実車)":""}</span>`; })()}</td>
-      <td style="padding:4px 2px;font-size:9px;color:var(--muted);">${(r.m||"app")==="app"?"配":"流"}${spBadge}</td></tr>`;
+      <td style="padding:4px 2px;font-size:9px;color:var(--muted);white-space:nowrap;">${(()=>{ const a=(r.m||"app")==="app";
+        return `<span class="ts-mode" data-i="${i}" title="タップで配車⇔流しを切り替え" style="display:inline-block;min-width:20px;text-align:center;padding:3px 5px;border-radius:6px;font-size:11px;font-weight:900;cursor:pointer;border:1.5px solid ${a?"#5ec8e5":"#f5a623"};color:${a?"#5ec8e5":"#f5a623"};">${a?"配":"流"}</span>`; })()}${spBadge}</td></tr>`;
   });
   if(prevCool!==null){
     h+=`<tr><td colspan="6" style="padding:2px 4px;text-align:right;font-size:10px;color:var(--amber);border-bottom:1px solid var(--line);">${prevCool} 小計 ${yen(run)}</td></tr>`;
@@ -6020,7 +6021,7 @@ function renderDiaryY(pick){
   h+=`<tr><td colspan="3" style="padding:2px 4px 6px;font-weight:700;">時給(税込)</td>
       <td colspan="3" style="padding:2px 4px 6px;text-align:right;font-weight:800;color:#7dd8b0;font-size:13px;">${yen(Math.round(total/work*60/10)*10)}<span style="font-size:10px;color:var(--muted);font-weight:400;"> /時・${hm(work)}</span></td></tr>`;
   h+=`</table></div>
-    <div style="font-size:10px;color:var(--muted);margin-top:3px;">配=アプリ配車 / 流=流し　⭐の行は万収　※空転は除いています<br>時刻の下の→は降車時刻。時給 = 料金 ÷ (前の降車〜この降車の分数、休憩は除く)。最初の乗車は実車時間だけ。合計の時給 = 営収 ÷ 営業時間(最初の乗車〜最後の降車−休憩)<br>行をタップすると 🅿️つけ待ち / 🏨ホテル / 🎪施設、✏️乗車の修正(配車⇔流し・料金・乗車地・降車地・削除)、🍶接待(店)の記録ができます</div>`;
+    <div style="font-size:10px;color:var(--muted);margin-top:3px;">配=アプリ配車 / 流=流し　⭐の行は万収　※空転は除いています<br>時刻の下の→は降車時刻。時給 = 料金 ÷ (前の降車〜この降車の分数、休憩は除く)。最初の乗車は実車時間だけ。合計の時給 = 営収 ÷ 営業時間(最初の乗車〜最後の降車−休憩)<br>右端の「配/流」をタップすると配車⇔流しをその場で切り替えられます。行をタップすると 🅿️つけ待ち / 🏨ホテル / 🎪施設、✏️乗車の修正(配車⇔流し・料金・乗車地・降車地・削除)、🍶接待(店)の記録ができます</div>`;
 
   const delRows=Object.entries(reMap).filter(([k,v])=>{ if(!v.del) return false; const [d,t]=k.split("|"); return shiftDateStr({d,t})===target; });
   if(delRows.length){
@@ -7391,6 +7392,16 @@ function bindDiaryY(){
   const body=document.getElementById("diaryBody");
   body.querySelectorAll(".dy-nav").forEach(b=>b.onclick=()=>{ if(b.dataset.d) showDayReport(b.dataset.d); });
   try{ bindMyReview(); }catch(e){}
+    body.querySelectorAll(".ts-mode").forEach(el=>el.onclick=(ev)=>{
+      ev.stopPropagation();
+      const r=(window._tsRows||[])[+el.dataset.i]; if(!r) return;
+      const to=(r.m||"app")==="app"?"st":"app";
+      reSetMode(r,to);
+      const sc=document.getElementById("diaryPanel").scrollTop;
+      try{ render(); }catch(e){}
+      if(lastReportDay){ showDayReport(lastReportDay); document.getElementById("diaryPanel").scrollTop=sc; }
+      spFlash(`${r.t.slice(0,5)} ${r.p} を${to==="app"?"配車":"流し"}に変更しました`);
+    });
     body.querySelectorAll(".ts-row").forEach(tr=>tr.onclick=()=>{
       const r=(window._tsRows||[])[+tr.dataset.i]; if(!r) return;
       spDiaryScroll=document.getElementById("diaryPanel").scrollTop;
@@ -8576,6 +8587,15 @@ function applyRideEdits(){
   if(changed) save();
 }
 applyRideEdits();
+// 配車⇔流しだけをその場で切り替える(日誌の表の「配/流」ボタン)。修正内容は ride-edit-v1 に保存し、日報の値と同じに戻したら修正記録を消す
+function reSetMode(r, mode){
+  const key=rideOrigKey(r), ed=reLoad(), cur=ed[key]||{};
+  if(!cur.orig) cur.orig={m:r.m||"app", f:r.f, dst:r.dst||""};
+  if(cur.orig.p==null){ cur.orig.p=r.p; cur.orig.lat=r.lat; cur.orig.lng=r.lng; }
+  cur.m=mode; if(cur.f==null) cur.f=r.f; if(cur.dst==null) cur.dst=r.dst||"";
+  if(cur.m===cur.orig.m && cur.f===cur.orig.f && cur.dst===cur.orig.dst && !cur.p && !cur.del) delete ed[key]; else ed[key]=cur;
+  reSave(ed); r.m=mode; save();
+}
 function spEditHtml(r){
   const ed=reLoad()[rideOrigKey(r)];
   const m=r.m||"app";
