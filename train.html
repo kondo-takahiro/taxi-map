@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e1116">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>鉄道運行情報ボード</title>
+<style>
+:root{--bg:#0e1116;--panel:#171b22;--line:#262c36;--text:#eef1f5;--muted:#8b95a5;--ok:#4da3ff;--warn:#ffb020;--bad:#ff4d4f;}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+  padding:calc(8px + env(safe-area-inset-top)) 10px calc(20px + env(safe-area-inset-bottom));}
+header{display:flex;align-items:center;gap:8px;position:sticky;top:0;background:var(--bg);padding:6px 0 8px;z-index:5}
+header h1{font-size:19px;margin:0;font-weight:800;white-space:nowrap}
+#upd{font-size:15px;color:var(--muted);flex:1;text-align:right;white-space:nowrap}
+#upd b{color:var(--text);font-size:20px}
+button{font:inherit;color:var(--text);background:#222833;border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:15px}
+a{color:#7db3f0}
+#summary{border-radius:14px;padding:12px 14px;margin:4px 0 12px;font-size:20px;font-weight:800}
+#summary.ok{background:#12263f;color:#cfe6ff}
+#summary.bad{background:#3a1416;color:#ffd6d6;border:2px solid var(--bad)}
+#summary.warn{background:#3a2a0c;color:#ffe4b0;border:2px solid var(--warn)}
+#summary small{display:block;font-size:13px;font-weight:500;margin-top:3px;opacity:.85}
+.grid{display:grid;grid-template-columns:1fr;gap:12px}
+@media (min-width:760px){.grid{grid-template-columns:1fr 1fr}}
+.op{background:var(--panel);border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+.op h2{margin:0;font-size:14px;color:var(--muted);padding:8px 12px;border-bottom:1px solid var(--line);font-weight:700;display:flex}
+.op h2 span{flex:1}
+.row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);min-height:58px}
+.row:last-child{border-bottom:none}
+.bar{width:7px;align-self:stretch;border-radius:4px;flex:none}
+.nm{flex:1;font-size:21px;font-weight:800;line-height:1.2}
+.st{display:flex;align-items:center;gap:7px;font-size:18px;font-weight:800;white-space:nowrap}
+.ic{width:26px;height:26px;border-radius:50%;border:4px solid var(--ok);flex:none}
+.s-ok .st{color:#9cc9ff}
+.s-warn{background:#2b200b}.s-warn .st{color:var(--warn)}.s-warn .ic{border:none;border-radius:0;width:0;height:0;border-left:14px solid transparent;border-right:14px solid transparent;border-bottom:24px solid var(--warn)}
+.s-bad{background:#2d1012}.s-bad .st{color:var(--bad)}.s-bad .ic{border:none;border-radius:0;position:relative;width:24px;height:24px}
+.s-bad .ic:before,.s-bad .ic:after{content:"";position:absolute;left:10px;top:-2px;width:5px;height:28px;background:var(--bad);border-radius:2px;transform:rotate(45deg)}
+.s-bad .ic:after{transform:rotate(-45deg)}
+.txt{font-size:15px;line-height:1.5;color:#e6e9ee;padding:0 12px 12px 29px;margin-top:-4px}
+.s-warn+.txt{background:#2b200b}.s-bad+.txt{background:#2d1012}
+.txt .t{color:var(--muted);font-size:12px}
+.more{font-size:14px;color:var(--muted);padding:9px 12px}
+#setup,#err{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;font-size:15px;line-height:1.6;margin-bottom:12px}
+#setup input{width:100%;font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--line);background:#0b0e13;color:var(--text);margin:4px 0 10px}
+#setup label{font-weight:700}
+.note{font-size:12px;color:var(--muted);line-height:1.6;margin-top:14px}
+.hide{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>🚃 鉄道運行情報</h1>
+  <div id="upd"></div>
+  <button id="reload">更新</button>
+  <button id="gear" aria-label="設定">⚙</button>
+</header>
+
+<div id="setup" class="hide">
+  <div style="font-size:17px;font-weight:800;margin-bottom:6px">はじめに: 運行情報のキーを入れてください</div>
+  運行情報は「公共交通オープンデータセンター（ODPT）」から無料で取ります。開発者サイトで登録すると、アクセストークン（キー）がメールで届きます。キーはこのスマホの中だけに保存され、外には出ません。
+  <div style="margin-top:12px"><label>① ODPT アクセストークン</label><br>
+  <span style="font-size:12px;color:var(--muted)">東京メトロ・都営・りんかい線・つくばエクスプレス・多摩モノレール・横浜市営地下鉄</span>
+  <input id="k1" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="発行されたトークンを貼り付け"></div>
+  <div><label>② チャレンジ2026 アクセストークン（任意）</label><br>
+  <span style="font-size:12px;color:var(--muted)">JR東日本・東急・京王・西武・東武・京急（公共交通オープンデータチャレンジ2026の参加登録で発行）</span>
+  <input id="k2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="なければ空欄でOK"></div>
+  <button id="save" style="width:100%;background:#2b5fb4;border-color:#2b5fb4;font-weight:800;padding:12px">保存して表示</button>
+  <div class="note">登録: <a href="https://developer.odpt.org/" target="_blank" rel="noopener">ODPT 開発者サイト</a>（無料）</div>
+</div>
+
+<div id="err" class="hide"></div>
+<div id="summary" class="hide"></div>
+<div id="board" class="grid"></div>
+
+<div class="note">
+  小田急・京成・相鉄などはオープンデータがないため、ここには出ません。全路線は <a href="https://transit.yahoo.co.jp/traininfo/gc/13/" target="_blank" rel="noopener">Yahoo!路線情報（東京）</a> で確認できます。<br>
+  出典: 公共交通オープンデータセンター（ODPT）、東京地下鉄、東京都交通局ほか各鉄道事業者。情報は実際と異なる場合があります。詳しくは各社の公式サイトで確認してください。<br>
+  <a href="./index.html">← 営業マップに戻る</a>
+</div>
+
+<script>
+(function(){
+const LS1='odptToken', LS2='odptChallengeToken';
+const REFRESH_MS=120000;
+
+// operator → 表示名・並び順
+const OPS={
+  'JR-East':['JR東日本',1],'TokyoMetro':['東京メトロ',2],'Toei':['都営',3],'Tokyu':['東急',4],'Keio':['京王',5],
+  'Seibu':['西武',6],'Tobu':['東武',7],'Keikyu':['京急',8],'TWR':['りんかい線',9],'MIR':['つくばエクスプレス',10],
+  'TamaMonorail':['多摩モノレール',11],'YokohamaMunicipal':['横浜市営地下鉄',12]
+};
+// railway id → [名前, 色, 並び]
+const RW={
+ 'JR-East.Yamanote':['山手線','#9acd32',1],'JR-East.KeihinTohokuNegishi':['京浜東北線','#00b2e5',2],
+ 'JR-East.ChuoRapid':['中央線快速','#f15a22',3],'JR-East.ChuoSobuLocal':['中央・総武線各停','#ffd400',4],
+ 'JR-East.SobuRapid':['総武快速線','#007ac0',5],'JR-East.Yokosuka':['横須賀線','#007ac0',6],
+ 'JR-East.Tokaido':['東海道線','#f68b1e',7],'JR-East.Utsunomiya':['宇都宮線','#f68b1e',8],'JR-East.Takasaki':['高崎線','#f68b1e',9],
+ 'JR-East.JobanRapid':['常磐線快速','#00b261',10],'JR-East.JobanLocal':['常磐線各停','#339999',11],'JR-East.Joban':['常磐線','#00b261',12],
+ 'JR-East.SaikyoKawagoe':['埼京線','#00ac9a',13],'JR-East.ShonanShinjuku':['湘南新宿ライン','#e21f26',14],
+ 'JR-East.Keiyo':['京葉線','#c9242f',15],'JR-East.Musashino':['武蔵野線','#f15a22',16],
+ 'JR-East.Nambu':['南武線','#ffd400',17],'JR-East.Yokohama':['横浜線','#7fc342',18],'JR-East.Ome':['青梅線','#f15a22',19],
+ 'JR-East.Sotobo':['外房線','#db2027',20],'JR-East.Uchibo':['内房線','#00b2e5',21],'JR-East.Narita':['成田線','#00b261',22],
+ 'TokyoMetro.Ginza':['銀座線','#ff9500',1],'TokyoMetro.Marunouchi':['丸ノ内線','#f62e36',2],'TokyoMetro.MarunouchiBranch':['丸ノ内線（方南町支線）','#f62e36',3],
+ 'TokyoMetro.Hibiya':['日比谷線','#b5b5ac',4],'TokyoMetro.Tozai':['東西線','#009bbf',5],'TokyoMetro.Chiyoda':['千代田線','#00bb85',6],
+ 'TokyoMetro.Yurakucho':['有楽町線','#c1a470',7],'TokyoMetro.Hanzomon':['半蔵門線','#8f76d6',8],'TokyoMetro.Namboku':['南北線','#00ac9b',9],
+ 'TokyoMetro.Fukutoshin':['副都心線','#9c5e31',10],
+ 'Toei.Asakusa':['浅草線','#e85298',1],'Toei.Mita':['三田線','#0079c2',2],'Toei.Shinjuku':['新宿線','#6cbb5a',3],'Toei.Oedo':['大江戸線','#b6007a',4],
+ 'Toei.Arakawa':['都電荒川線','#ee86a7',5],'Toei.NipporiToneri':['日暮里・舎人ライナー','#e85298',6],
+ 'Tokyu.Toyoko':['東横線','#da0442',1],'Tokyu.Meguro':['目黒線','#009cd2',2],'Tokyu.DenEnToshi':['田園都市線','#20a288',3],
+ 'Tokyu.Oimachi':['大井町線','#f18c43',4],'Tokyu.Ikegami':['池上線','#ee86a7',5],'Tokyu.Tamagawa':['東急多摩川線','#ae0378',6],
+ 'Tokyu.ShinYokohama':['東急新横浜線','#0068b7',7],'Tokyu.Setagaya':['世田谷線','#fcc800',8],'Tokyu.Kodomonokuni':['こどもの国線','#0068b7',9],
+ 'Keio.Keio':['京王線','#dd0077',1],'Keio.KeioNew':['京王新線','#dd0077',2],'Keio.Inokashira':['井の頭線','#00377e',3],'Keio.Sagamihara':['相模原線','#dd0077',4],
+ 'Keio.Takao':['高尾線','#dd0077',5],
+ 'Seibu.Ikebukuro':['池袋線','#f6a500',1],'Seibu.Shinjuku':['新宿線','#00a0de',2],'Seibu.SeibuYurakucho':['西武有楽町線','#f6a500',3],
+ 'Seibu.Toshima':['豊島線','#f6a500',4],'Seibu.Haijima':['拝島線','#00a0de',5],'Seibu.Chichibu':['秩父線','#f6a500',6],
+ 'Tobu.TobuSkytree':['スカイツリーライン','#0f6cc3',1],'Tobu.TobuSkytreeBranch':['スカイツリーライン（押上）','#0f6cc3',2],'Tobu.Tojo':['東上線','#004098',3],
+ 'Tobu.Isesaki':['伊勢崎線','#0f6cc3',4],'Tobu.Kameido':['亀戸線','#0f6cc3',5],'Tobu.Daishi':['大師線','#0f6cc3',6],'Tobu.TobuUrbanPark':['アーバンパークライン','#00a0e9',7],
+ 'Keikyu.Main':['京急本線','#e5171f',1],'Keikyu.Airport':['空港線','#e5171f',2],'Keikyu.Daishi':['大師線','#e5171f',3],'Keikyu.Kurihama':['久里浜線','#e5171f',4],
+ 'TWR.Rinkai':['りんかい線','#00418e',1],'MIR.TsukubaExpress':['つくばエクスプレス','#d7000f',1],'TamaMonorail.TamaMonorail':['多摩モノレール','#e97119',1],
+ 'YokohamaMunicipal.Blue':['ブルーライン','#0070c0',1],'YokohamaMunicipal.Green':['グリーンライン','#00b050',2]
+};
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ja=v=>v==null?'':(typeof v==='string'?v:(v.ja||v.en||''));
+const hm=d=>{const x=new Date(d);return isNaN(x)?'':String(x.getHours()).padStart(2,'0')+':'+String(x.getMinutes()).padStart(2,'0');};
+
+function level(status,text){
+  const s=status||'', t=text||'';
+  const all=s+' '+t;
+  if(/見合わせ|運休|不通|運転を中止|全線で運転を/.test(s) || (!s && /見合わせ|運休/.test(t))) return 2;
+  if(s && !/平常/.test(s)) return 1;
+  if(/遅れ|遅延|ダイヤ.{0,2}乱れ|直通運転.{0,4}中止|運転本数|運転再開/.test(all) && !/平常(どおり|通り)/.test(t)) return 1;
+  return 0;
+}
+const LBL=['平常運転','遅延','運転見合わせ'];
+const CLS=['s-ok','s-warn','s-bad'];
+
+async function fetchHost(host,key){
+  const url='https://'+host+'/api/v4/odpt:TrainInformation?acl:consumerKey='+encodeURIComponent(key);
+  const r=await fetch(url,{cache:'no-store'});
+  if(!r.ok) throw new Error(host+' '+r.status);
+  return r.json();
+}
+
+let loading=false;
+async function load(){
+  const k1=localStorage.getItem(LS1)||'', k2=localStorage.getItem(LS2)||'';
+  if(!k1 && !k2){ $('setup').classList.remove('hide'); $('summary').classList.add('hide'); $('board').innerHTML=''; $('upd').textContent=''; return; }
+  if(loading) return; loading=true;
+  $('upd').textContent='取得中…';
+  const jobs=[]; if(k1) jobs.push(['api.odpt.org',k1,'①']); if(k2) jobs.push(['api-challenge.odpt.org',k2,'②']);
+  const res=await Promise.allSettled(jobs.map(j=>fetchHost(j[0],j[1])));
+  const items=[]; const errs=[];
+  res.forEach((r,i)=>{ if(r.status==='fulfilled' && Array.isArray(r.value)) items.push(...r.value); else errs.push(jobs[i][2]+'のキーで取得できませんでした（'+esc(r.reason&&r.reason.message||'形式エラー')+'）'); });
+  loading=false;
+  if(errs.length){ $('err').innerHTML='⚠ '+errs.join('<br>⚠ ')+'<br><span style="font-size:12px;color:var(--muted)">キーの貼り間違いか、電波の状態を確認してください。⚙ から入れ直せます。</span>'; $('err').classList.remove('hide'); }
+  else $('err').classList.add('hide');
+  if(!items.length && errs.length){ $('upd').textContent='取得失敗'; return; }
+  render(items);
+}
+
+function render(items){
+  const ops={};
+  const seen=new Set();
+  items.forEach(it=>{
+    const opId=(it['odpt:operator']||'').replace('odpt.Operator:','');
+    const rwId=(it['odpt:railway']||'').replace('odpt.Railway:','');
+    const key=opId+'|'+rwId; if(seen.has(key)) return; seen.add(key);
+    const st=ja(it['odpt:trainInformationStatus']), tx=ja(it['odpt:trainInformationText']);
+    const lv=level(st,tx);
+    const m=RW[rwId];
+    const name=m?m[0]:(rwId?rwId.split('.').slice(1).join('.'):'全線');
+    const o=ops[opId]||(ops[opId]={id:opId,name:(OPS[opId]||[opId])[0],ord:(OPS[opId]||[0,99])[1],rows:[],hidden:0});
+    const known=!!m||!rwId;
+    // 対応表にない路線は、平常なら件数だけにまとめる（JRの地方線などで画面が埋まらないように）
+    if(!known && lv===0){ o.hidden++; return; }
+    o.rows.push({name,color:m?m[1]:'#555',ord:m?m[2]:(rwId?90:0),lv,st,tx,time:it['dc:date']||it['odpt:timeOfOrigin']});
+  });
+  const list=Object.values(ops).sort((a,b)=>a.ord-b.ord);
+  let bad=[],warn=[];
+  let html='';
+  list.forEach(o=>{
+    o.rows.sort((a,b)=>a.ord-b.ord);
+    const n=o.rows.filter(r=>r.lv>0).length;
+    html+='<div class="op"><h2><span>'+esc(o.name)+'</span>'+(n?'<b style="color:var(--warn)">'+n+'路線に情報</b>':'')+'</h2>';
+    o.rows.forEach(r=>{
+      if(r.lv===2) bad.push(o.name+' '+r.name); else if(r.lv===1) warn.push(o.name+' '+r.name);
+      const label=r.lv===0?LBL[0]:(r.st||LBL[r.lv]);
+      html+='<div class="row '+CLS[r.lv]+'"><div class="bar" style="background:'+esc(r.color)+'"></div><div class="nm">'+esc(r.name)+'</div><div class="st"><span class="ic"></span>'+esc(label)+'</div></div>';
+      if(r.lv>0 && r.tx) html+='<div class="txt">'+esc(r.tx)+(r.time?' <span class="t">（'+hm(r.time)+' 発表）</span>':'')+'</div>';
+    });
+    if(o.hidden) html+='<div class="more">ほか '+o.hidden+' 路線は平常運転</div>';
+    html+='</div>';
+  });
+  $('board').innerHTML=html||'<div class="op"><div class="more">データがありませんでした</div></div>';
+  const sm=$('summary'); sm.classList.remove('hide');
+  if(bad.length){ sm.className='bad'; sm.innerHTML='✕ 運転見合わせ '+bad.length+'路線'+(warn.length?'・遅延 '+warn.length+'路線':'')+'<small>'+esc(bad.concat(warn).join(' / '))+'</small>'; }
+  else if(warn.length){ sm.className='warn'; sm.innerHTML='△ 遅延・乱れ '+warn.length+'路線<small>'+esc(warn.join(' / '))+'</small>'; }
+  else { sm.className='ok'; sm.innerHTML='○ 表示中の路線はすべて平常運転'; }
+  const now=new Date();
+  $('upd').innerHTML='更新 <b>'+(now.getMonth()+1)+'/'+now.getDate()+' '+hm(now)+'</b>';
+}
+
+$('reload').onclick=load;
+$('gear').onclick=()=>{ const s=$('setup'); s.classList.toggle('hide'); $('k1').value=localStorage.getItem(LS1)||''; $('k2').value=localStorage.getItem(LS2)||''; };
+$('save').onclick=()=>{
+  const a=$('k1').value.trim(), b=$('k2').value.trim();
+  a?localStorage.setItem(LS1,a):localStorage.removeItem(LS1);
+  b?localStorage.setItem(LS2,b):localStorage.removeItem(LS2);
+  $('setup').classList.add('hide'); load();
+};
+let timer=null;
+function start(){ clearInterval(timer); timer=setInterval(()=>{ if(!document.hidden) load(); },REFRESH_MS); }
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) load(); });
+load(); start();
+})();
+</script>
+</body>
+</html>
