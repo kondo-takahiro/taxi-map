@@ -1203,7 +1203,7 @@ function fareTierColor(avg){
 }
 
 // アプリのバージョン(更新のたびに末尾の連番が増えます。同日内の複数回更新も判別可能)
-const APP_VER = "2026.12.17-2";
+const APP_VER = "2026.12.18-1";
 document.getElementById("verTag").textContent = "v" + APP_VER;
 
 // 町丁目境界(chome.json)と区市境界(wards.json)はヒートマップ初回オン時に裏で読み込む
@@ -9744,7 +9744,7 @@ btnGps.onclick=()=>{
   firstFix=true; follow=true; btnGps.classList.add("on"); btnGps.textContent="追尾中";
   watchId=navigator.geolocation.watchPosition(pos=>{
     const ll=[pos.coords.latitude,pos.coords.longitude];
-    lastLL=ll;
+    lastLL=ll; gpsNotice(null);
     if(!meMarker){
       meMarker=L.marker(ll,{icon:L.divIcon({className:"",iconSize:[16,16],iconAnchor:[8,8],
         html:'<div class="me-dot"></div>'}), zIndexOffset:1000}).addTo(map);
@@ -9765,12 +9765,24 @@ btnGps.onclick=()=>{
     // トンネルや地下で一時的に取れないだけ(タイムアウト・電波なし)なら止めずに待ち続ける。許可がないときだけ止める
     if(err && err.code!==1){ gpsSilent=false; return; }
     if(!gpsSilent) alert("位置情報を取得できませんでした。iPhoneの設定→プライバシーとセキュリティ→位置情報サービスで、Safari(またはホーム画面に追加したアプリ)への許可を確認してください。");
+    else gpsNotice("📍 位置情報の許可がないため現在地を出せません。iPhoneの設定→プライバシーとセキュリティ→位置情報サービス→Safari(またはSafariのWebサイト)を「使用中のみ」にして、アプリを開き直してください");
     gpsSilent=false;
     navigator.geolocation.clearWatch(watchId); watchId=null; follow=false;
     btnGps.classList.remove("on"); btnGps.textContent="現在地"; syncCenterBtn();
   },{enableHighAccuracy:true, maximumAge:3000, timeout:15000});
 };
 
+// 現在地が出ないときの案内(アラートではなく上部の帯で出す。タップで閉じる)
+function gpsNotice(msg){
+  let el=document.getElementById("gpsNotice");
+  if(!msg){ if(el) el.style.display="none"; return; }
+  if(!el){ el=document.createElement("div"); el.id="gpsNotice";
+    el.style.cssText="position:fixed;left:10px;right:10px;top:calc(64px + env(safe-area-inset-top));z-index:1800;background:#5d1f1f;color:#fff;border:1px solid #f08080;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.5;box-shadow:0 4px 16px rgba(0,0,0,.5);";
+    el.onclick=()=>{ el.style.display="none"; }; document.body.appendChild(el); }
+  el.textContent=msg+"(タップで閉じる)"; el.style.display="block";
+}
+// 起動後20秒たっても位置が1回も取れなければ知らせる(電波・GPSの不調や許可の問題に気づけるように)
+setTimeout(()=>{ if(watchId!==null && !lastLL) gpsNotice("📍 まだ現在地が取れていません。屋外で少し待つか、現在地ボタンを2回押して追尾をやり直してください。直らなければ、設定→プライバシーとセキュリティ→位置情報サービスがオンか確認を"); },20000);
 // 地図を手で動かしたらセンター追尾を一時解除(記録は継続)
 function syncCenterBtn(){
   const b=document.getElementById("btnCenter");
