@@ -77,7 +77,7 @@ a{color:#7db3f0}
 <div class="note">
   小田急・京成・相鉄などはオープンデータがないため、ここには出ません。全路線は <a href="https://transit.yahoo.co.jp/traininfo/gc/13/" target="_blank" rel="noopener">Yahoo!路線情報（東京）</a> で確認できます。<br>
   出典: 公共交通オープンデータセンター（ODPT）、東京地下鉄、東京都交通局ほか各鉄道事業者。情報は実際と異なる場合があります。詳しくは各社の公式サイトで確認してください。<br>
-  <a href="./index.html">← 営業マップに戻る</a>
+  <a href="./index.html" id="backLink">← 営業マップに戻る</a>
 </div>
 
 <script>
@@ -212,8 +212,13 @@ $('save').onclick=()=>{
   b?localStorage.setItem(LS2,b):localStorage.removeItem(LS2);
   $('setup').classList.add('hide'); load();
 };
+// 営業マップの「電車」タブの中で開いたとき: 戻るリンクは隠し、タブが見えていない間は更新しない
+const inTab = window.self!==window.top;
+if(inTab){ $('backLink').style.display='none'; }
+const visible=()=>{ if(document.hidden) return false; try{ const f=window.frameElement; return !f || f.offsetParent!==null; }catch(e){ return true; } };
+window.trainReload=load;
 let timer=null;
-function start(){ clearInterval(timer); timer=setInterval(()=>{ if(!document.hidden) load(); },REFRESH_MS); }
+function start(){ clearInterval(timer); timer=setInterval(()=>{ if(visible()) load(); },REFRESH_MS); }
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) load(); });
 load(); start();
 })();

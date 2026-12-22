@@ -484,6 +484,9 @@ if((localStorage.getItem("taxi-map-style")||"light") !== "google"){
   </div>
   <div id="stratBody"></div>
 </div>
+<div id="trainPanel" style="display:none;position:fixed;inset:0 0 62px 0;z-index:1400;background:#0e1116;">
+  <iframe id="trainFrame" title="鉄道運行情報" style="width:100%;height:100%;border:0;display:block;"></iframe>
+</div>
 <div id="longPanel" style="display:none;position:fixed;inset:0 0 62px 0;z-index:1400;
   background:var(--bg);padding:calc(10px + env(safe-area-inset-top)) 10px 14px;overflow-y:auto;-webkit-overflow-scrolling:touch;">
   <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;position:sticky;top:0;background:var(--bg);padding:2px 0 6px;z-index:3;">
@@ -728,6 +731,8 @@ if((localStorage.getItem("taxi-map-style")||"light") !== "google"){
     <span style="font-size:18px;line-height:1;">🌊</span>流れ</button>
   <button class="tab-btn" data-tab="brief" style="flex:1;background:none;border:none;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0;font-size:9.5px;">
     <span style="font-size:18px;line-height:1;">📋</span>今日</button>
+  <button class="tab-btn" data-tab="train" style="flex:1;background:none;border:none;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0;font-size:9.5px;">
+    <span style="font-size:18px;line-height:1;">🚃</span>電車</button>
   <button class="tab-btn" data-tab="event" style="flex:1;background:none;border:none;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0;font-size:9.5px;">
     <span style="font-size:18px;line-height:1;">🎪</span>イベント</button>
   <button class="tab-btn" data-tab="live" style="flex:1;background:none;border:none;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0;font-size:9.5px;">
@@ -7783,7 +7788,7 @@ document.querySelectorAll(".diary-tab").forEach(c=>{
 });
 // ===== 下部タブによる画面切替 =====
 function showTab(name){
-  const panels={diary:"diaryPanel", review:"reviewPanel", brief:"briefPanel", settings:"settingsPanel", flow:"flowPanel", live:"livePanel", event:"eventPanel", strat:"stratPanel", atype:"atypePanel", long:"longPanel"};
+  const panels={diary:"diaryPanel", review:"reviewPanel", brief:"briefPanel", settings:"settingsPanel", flow:"flowPanel", live:"livePanel", event:"eventPanel", strat:"stratPanel", atype:"atypePanel", long:"longPanel", train:"trainPanel"};
   Object.values(panels).forEach(id=>{ const el=document.getElementById(id); if(el) el.style.display="none"; });
   ["spAnaPanel","airAnaPanel","livePanel"].forEach(id=>{ const sa=document.getElementById(id); if(sa) sa.style.display="none"; });
   document.getElementById("panel").style.display = name==="map" ? "" : "none";
@@ -7805,6 +7810,11 @@ function showTab(name){
   if(name==="strat") renderStrat();
   if(name==="atype"){ atSetNow(); renderAtype(); }
   if(name==="long") renderLong();
+  if(name==="train"){   // 運行情報ボード(train.html)を中に表示。2回目以降は最新を取り直す
+    const fr=document.getElementById("trainFrame");
+    if(!fr.getAttribute("src")) fr.setAttribute("src","./train.html");
+    else { try{ fr.contentWindow.trainReload && fr.contentWindow.trainReload(); }catch(e){} }
+  }
   if(name==="settings") renderSettings();
   if(name==="live") openLive();
   if(name==="flow"){
@@ -7819,7 +7829,7 @@ function showTab(name){
 }
 document.querySelectorAll(".tab-btn").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 // 下のタブの表示/非表示(設定で切り替え)。地図と設定は常に表示
-const TAB_LIST=[["diary","📓 日誌"],["review","📊 分析"],["flow","🌊 流れ"],["brief","📋 今日"],["event","🎪 イベント"],["live","📹 ライブ"],["strat","🧭 戦略"],["atype","🏷 エリア型"],["long","🚀 ロング"]];
+const TAB_LIST=[["diary","📓 日誌"],["review","📊 分析"],["flow","🌊 流れ"],["brief","📋 今日"],["train","🚃 電車"],["event","🎪 イベント"],["live","📹 ライブ"],["strat","🧭 戦略"],["atype","🏷 エリア型"],["long","🚀 ロング"]];
 function loadHiddenTabs(){ try{ return new Set(JSON.parse(localStorage.getItem("hidden-tabs"))||[]); }catch(e){ return new Set(); } }
 function applyHiddenTabs(){
   const hid=loadHiddenTabs();
