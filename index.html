@@ -1137,6 +1137,7 @@ function heatPopup(name,a){
     + `<div style="font-size:12px;margin-top:2px;">${a.n}件・平均 <b>${yen(avg)}</b>${big?`・<span style="color:#c62828;font-weight:800;">万収${big}本</span>`:""}`
     + `<span style="color:#8b98ad;"> (配車${appN} / 流し${a.n-appN}${mine.length<rs.length?` / 同僚${rs.length-mine.length}`:""})</span></div>`
     + (bands?`<div style="font-size:11px;color:#8b98ad;margin:2px 0 4px;">${bands}</div>`:"")
+    + dsLine(rs)
     + rs.map(row).join("")
     + `<div style="font-size:10px;color:#8b98ad;margin-top:4px;">今のフィルター条件での乗車・新しい順</div>`
     + `</div>`;
@@ -1208,7 +1209,7 @@ function fareTierColor(avg){
 }
 
 // アプリのバージョン(更新のたびに末尾の連番が増えます。同日内の複数回更新も判別可能)
-const APP_VER = "2026.12.18-2";
+const APP_VER = "2026.12.23-1";
 document.getElementById("verTag").textContent = "v" + APP_VER;
 
 // 町丁目境界(chome.json)と区市境界(wards.json)はヒートマップ初回オン時に裏で読み込む
@@ -5543,6 +5544,13 @@ function renderReview(){
 
   // ===== 2. 降車先ランキング(エリア) =====
   html+=TABMARK+"エリア";
+  {
+    const gm=new Map(); mine.forEach(r=>{ const f=AT_GROUPS.find(([n,re])=>re.test(r.p||"")), g=f?f[0]:((r.p||"").match(/^(.+?[区市町])/)||[,r.p||"?"])[1]; if(!gm.has(g)) gm.set(g,[]); gm.get(g).push(r); });
+    const L=[...gm].filter(([,v])=>v.length>=5).sort((a,b)=>b[1].length-a[1].length);
+    if(L.length){ html+=sectionTitle("🧭 エリア別の行き先(乗車の多い順)");
+      html+=`<div style="font-size:11px;color:var(--muted);margin-bottom:4px;">エリアをタップすると内訳(平均額・多い町)が開きます。自分の乗車5本以上のエリアのみ</div>`;
+      html+=L.map(([g,v])=>`<details style="border-top:1px solid var(--line);padding:6px 0;"><summary style="list-style:none;cursor:pointer;"><b style="font-size:13px;">${g}</b> <span style="font-size:11px;color:var(--muted);">${v.length}本 ▾</span>${dsLine(v)}</summary>${dsBars(v)}</details>`).join(""); }
+  }
   const dstAgg=new Map();
   mine.forEach(r=>{
     if(!r.dst) return;
@@ -9593,6 +9601,48 @@ document.getElementById("btnWards").onclick=e=>{
   if(areaMode===2 && !townsData) ensureTowns();
   render();
 };
+// ===== 🧭 エリア別の行き先の傾向 =====
+// 行き先は区・市でまとめる(成田空港・羽田空港は別に数える)。空転(乗車地=降車地で¥1,000以下)と降車地なしは除く
+const DS_W23=/^(千代田|中央|港|新宿|文京|台東|墨田|江東|品川|目黒|大田|世田谷|渋谷|中野|杉並|豊島|北|荒川|板橋|練馬|足立|葛飾|江戸川)区/;
+function dsArea(dst){
+  if(/羽田空港/.test(dst)) return "✈️羽田空港";
+  if(/成田空港|^(千葉県)?成田市/.test(dst)) return "✈️成田";
+  const w=dst.match(DS_W23); if(w) return w[0];
+  const m=dst.match(/^(東村山市|武蔵村山市|.+?[市郡]|.+?[区町村])/); return m?m[1]:dst;
+}
+function dsStats(rs){
+  const v=rs.filter(r=>r.dst&&!(r.p===r.dst&&r.f<=1000)), m=new Map(); let out=0;
+  v.forEach(r=>{ const k=dsArea(r.dst); if(!m.has(k)) m.set(k,{k,n:0,s:0,t:new Map()});
+    const a=m.get(k); a.n++; a.s+=r.f;
+    const t=k[0]==="✈"?"":r.dst.replace(/[0-9０-９]+(丁目)?$/,"").slice(k.length); if(t) a.t.set(t,(a.t.get(t)||0)+1);
+    if(!DS_W23.test(r.dst)) out++; });
+  return {n:v.length,out,L:[...m.values()].sort((a,b)=>b.n-a.n||b.s-a.s)};
+}
+// 1行版: 5本未満は割合にせず本数で出す
+function dsLine(rs){
+  const S=dsStats(rs); if(!S.n) return "";
+  const q=n=>S.n<5?n+"本":Math.round(n/S.n*100)+"%";
+  return `<div class="ds-line" style="font-size:12px;margin-top:2px;line-height:1.5;">🧭 行き先 ${S.L.slice(0,3).map(a=>`${a.k}<b style="color:#7db3f0;">${q(a.n)}</b>`).join("・")}${S.out?` <span style="font-size:10.5px;color:#8b98ad;">/ 23区外 ${q(S.out)}</span>`:""}</div>`;
+}
+// 地図ラベル版: 遠いときは1位だけ、近づくと上位3つ
+let dsOnMap=localStorage.getItem("at-dst")!=="0";
+function dsMapText(S,k){
+  if(!S||!S.n) return "";
+  return "→"+S.L.slice(0,k).map(a=>(a.k.length>2?a.k.replace(/区$/,""):a.k)+(S.n<5?a.n+"本":Math.round(a.n/S.n*100)+"%")).join(" ");
+}
+// 棒グラフ版: 上位6件と、多い町
+function dsBars(rs){
+  const S=dsStats(rs); if(!S.n) return "";
+  const top=S.L.slice(0,6), rest=S.n-top.reduce((s,a)=>s+a.n,0), mx=top[0].n;
+  return `<div class="ds-bars" style="margin:4px 0 8px;"><div style="font-size:12px;font-weight:800;color:#7db3f0;margin-bottom:2px;">🧭 行き先の傾向 <span style="font-size:10.5px;font-weight:400;color:#8b98ad;">${S.n}本・23区外${S.out}本${S.n<5?"・⚠データ少(参考)":""}</span></div>`
+   +top.map(a=>`<div style="display:flex;align-items:center;gap:5px;font-size:11.5px;line-height:1.5;">
+     <span style="width:72px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${a.k}</span>
+     <span style="flex:1;height:7px;background:#1f2a3d;border-radius:4px;overflow:hidden;"><span style="display:block;height:100%;width:${a.n/mx*100}%;background:#7db3f0;"></span></span>
+     <span style="width:66px;white-space:nowrap;text-align:right;">${a.n}本${S.n<5?"":" "+Math.round(a.n/S.n*100)+"%"}</span>
+     <span style="width:66px;white-space:nowrap;text-align:right;color:#8b98ad;">平均${yen(Math.round(a.s/a.n))}</span></div>`
+     +(a.t.size&&a.n>1?`<div style="font-size:10.5px;color:#8b98ad;padding-left:77px;line-height:1.35;">${[...a.t].sort((x,y)=>y[1]-x[1]).slice(0,3).map(([t,n])=>t+(n>1?n:"")).join("・")}</div>`:"")).join("")
+   +(rest?`<div style="font-size:10.5px;color:#8b98ad;">ほか ${S.L.length-6}か所 ${rest}本</div>`:"")+`</div>`;
+}
 // ===== 🕐 拾うまでの時間の目安(エリア別) =====
 // 乗車ごとに「同じ乗務の直前の降車 → この乗車」までの空車時間(分)を出す。90分を超える空白は休憩・回送とみなして除外
 // 降車時刻(dropoff_time)が入っている乗車の次の1本だけが対象
@@ -9641,9 +9691,6 @@ function areaSummaryHtml(name, rs, rank, total){
   const dn=["日","月","火","水","木","金","土"], dc=[0,0,0,0,0,0,0];
   rs.forEach(r=>{ const w=new Date(r.d+"T00:00").getDay(); if(!isNaN(w)) dc[w]++; });
   const dowTxt=dc.map((c,i)=>[dn[i],c]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).map(x=>x[0]+x[1]).join(" ");
-  // 行き先
-  const dst={}; rs.forEach(r=>{ const k=(r.dst||"").replace(/[0-9０-９]+$/,""); if(k){ (dst[k]=dst[k]||{n:0,s:0}); dst[k].n++; dst[k].s+=r.f; } });
-  const dstTxt=Object.entries(dst).sort((a,b)=>b[1].n-a[1].n||b[1].s-a[1].s).slice(0,3).map(([k,v])=>`${k} ${v.n}件`).join("、");
   // 最近の乗車
   const recent=[...rs].sort((a,b)=>(b.d+b.t).localeCompare(a.d+a.t)).slice(0,4)
     .map(r=>`<div style="font-size:11px;color:#c5cfdd;">${r.d.slice(5).replace("-","/")} ${r.t} ${r.m==="app"?"📱":"🚕"} ${yen(r.f)}${r.dst?" → "+r.dst:""}</div>`).join("");
@@ -9656,9 +9703,9 @@ function areaSummaryHtml(name, rs, rank, total){
     </div>
     ${wst?`<div style="font-size:12px;margin-top:4px;">${waitText(wst)}</div>`:`<div style="font-size:11px;margin-top:4px;color:#8b98ad;">🕐 拾うまでの目安: 降車時刻のある記録がまだありません</div>`}
     <div style="font-size:11.5px;margin-top:3px;">最高 <b>${yen(mx.f)}</b> <span style="color:#8b98ad;">${mx.d.slice(5).replace("-","/")} ${mx.t}${mx.dst?" → "+mx.dst:""}</span></div>
+    <div style="margin-top:6px;">${dsBars(rs)}</div>
     <div style="margin-top:6px;font-size:11px;color:#8b98ad;">時間帯(件数・平均・時給)</div>${bandHtml}
     ${dowTxt?`<div style="font-size:11.5px;margin-top:4px;">曜日 ${dowTxt}</div>`:""}
-    ${dstTxt?`<div style="font-size:11.5px;margin-top:2px;">行き先 ${dstTxt}</div>`:""}
     <div style="margin-top:5px;font-size:11px;color:#8b98ad;">最近の乗車(最終 ${last.slice(5).replace("-","/")})</div>${recent}
     <div style="margin-top:4px;font-size:10px;color:#8b98ad;">※今のフィルター条件(曜日・時間帯など)で集計。拾うまで = 直前の降車からこの町で乗せるまでの空車時間(移動を含む・${AT_GAP}分超は休憩とみなし除外)</div>
   </div>`;
@@ -10257,6 +10304,7 @@ function renderAtype(){
    <div style="display:flex;gap:4px;margin-bottom:6px;">${chip(atColorBy==="kind","🎨 分類で塗る",'data-cb="kind"')}${chip(atColorBy==="wage","💴 時給で塗る",'data-cb="wage"')}</div>
    <div style="display:flex;gap:4px;margin-bottom:6px;">${chip(atUnit==="km1","📡 1km圏",'data-t="km1"')}${chip(atUnit==="town","🧩 町ごと",'data-t="town"')}${chip(atUnit==="group","まとめ",'data-t="group"')}</div>
    <div style="display:flex;gap:4px;margin-bottom:6px;">${chip(atWho==="all","全乗務員",'data-w="all"')}${chip(atWho==="me","自分だけ",'data-w="me"')}</div>
+   ${DROP?"":`<div style="display:flex;gap:4px;margin-bottom:6px;">${chip(dsOnMap,"🧭 地図に行き先を出す",'data-ds="1"')}${chip(!dsOnMap,"出さない",'data-ds="0"')}</div>`}
    ${atFine
      ?`<div style="display:flex;gap:4px;margin-bottom:4px;">${chip(atCool==="all","全体",'data-c="all"')}${chip(true,"⏱ 細かく ✓",'data-fine="0"')}</div>`
       +[AT_COOLS_FINE.slice(0,5),AT_COOLS_FINE.slice(5)].map((row,i)=>`<div style="display:flex;gap:4px;margin-bottom:${i?10:4}px;">${row.map(([k,lab,a,b,tl])=>chip(atCool===k,lab+`<br><span style="font-size:9.5px;font-weight:400;">${tl}</span>`,`data-c="${k}"`)).join("")}</div>`).join("")
@@ -10277,6 +10325,7 @@ function renderAtype(){
       <div style="display:flex;align-items:center;gap:6px;"><span style="width:12px;height:12px;border-radius:3px;background:${col};flex:none;"></span><b style="font-size:13px;flex:1;">${x.lab||x.g} <span style="font-size:11px;">🗺</span></b><b style="font-size:14px;color:${col};">¥${Math.round(x.hr).toLocaleString()}/h</b></div>
       <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${DROP?`空車 ${Math.round(x.cyc)}分 ・ 次の1本 ¥${Math.round(x.u).toLocaleString()}`:`単価 ¥${Math.round(x.u).toLocaleString()} ・ 1本 ${Math.round(x.cyc)}分`} ・ ${x.n}${DROP?"回":"本"}${x.n<AT_FEW?` <b style="color:#ffb74d;">⚠データ少(参考)</b>`:x.n<8?" (少なめ)":""}</div>
       ${!DROP&&x.wst?`<div style="font-size:12px;margin-top:2px;">${waitText(x.wst,true)}</div>`:""}
+      ${DROP?"":dsLine((agg.get(x.g)||[]).map(y=>y.r))}
       ${atWhyHtml(x)}
      </div>`; }).join("")+`</div>`;
     }
@@ -10289,6 +10338,7 @@ function renderAtype(){
      <div class="at-map" data-g="${x.g}" style="padding:7px 0;border-bottom:1px solid var(--line);cursor:pointer;">
       <div style="display:flex;align-items:baseline;gap:6px;"><b style="font-size:13px;flex:1;">${x.lab||x.g} <span style="font-size:11px;">🗺</span></b><b style="font-size:14px;color:${col};">${DROP?`空車 ${Math.round(x.cyc)}分`:`¥${Math.round(x.hr).toLocaleString()}/h`}</b></div>
       ${!DROP&&x.wst?`<div style="font-size:12px;margin-top:2px;">${waitText(x.wst,true)}</div>`:""}
+      ${DROP?"":dsLine((agg.get(x.g)||[]).map(y=>y.r))}
       ${atWhyHtml(x)}
       ${DROP?`<div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${AT_QUICK}分以内 ${Math.round(x.q*100)}% ・ 次の1本 ¥${Math.round(x.u).toLocaleString()} ・ 降車後時給 ¥${Math.round(x.hr).toLocaleString()} ・ ${x.n}回${x.n<AT_FEW?` <b style="color:#ffb74d;">⚠データ少(参考)</b>`:x.n<8?" (少なめ)":""}</div>`:`<div style="font-size:11.5px;color:var(--muted);margin-top:2px;">単価 ¥${Math.round(x.u).toLocaleString()} ・ 1本 ${Math.round(x.cyc)}分 ・ 5千円以上 ${Math.round(x.r5*100)}%${x.big?` ・ 万収${x.big}`:""} ・ ${x.n}本${x.n<AT_FEW?` <b style="color:#ffb74d;">⚠データ少(参考)</b>`:x.n<8?" (少なめ)":""}</div>`}
      </div>`).join("")+`</div>`;
@@ -10305,6 +10355,7 @@ function renderAtype(){
       } else atDay=k;
       atDayAuto=false;
       if(atDay!=="sunType") atView="all"; } if(b.dataset.v) atView=b.dataset.v; if(b.dataset.w) atWho=b.dataset.w; if(b.dataset.b) atBase=b.dataset.b; if(b.dataset.c) atCool=b.dataset.c;
+    if(b.dataset.ds){ dsOnMap=b.dataset.ds==="1"; try{ localStorage.setItem("at-dst",b.dataset.ds); }catch(e){} }
     if(b.dataset.cb){ atColorBy=b.dataset.cb; try{ localStorage.setItem("at-color",atColorBy); }catch(e){} }
     if(b.dataset.t){ atUnit=b.dataset.t; try{ localStorage.setItem("at-unit",atUnit); }catch(e){} }
     if(b.dataset.fine){ atFine=b.dataset.fine==="1"; try{ localStorage.setItem("at-fine",atFine?"1":"0"); }catch(e){}
@@ -10354,7 +10405,7 @@ function atShowRides(g){
      <span style="flex:1"></span><span id="atRideClose" style="cursor:pointer;color:var(--muted);font-weight:700;font-size:18px;padding:0 4px;">✕</span></div>
    ${v.length<AT_FEW?`<div style="font-size:11px;color:#ffb74d;margin-top:2px;">⚠データ少(参考)</div>`:""}
    ${(()=>{ const x=(atRows||[]).find(y=>y.g===g); return x&&!atPainted?atWhyHtml(x):x&&atPainted&&atPainted.recs===atRecsByG?atWhyHtml(x):""; })()}
-   <div style="overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;margin-top:5px;">${v.length?v.map(DR?rowD:row).join(""):`<div style="font-size:12px;color:var(--muted);padding:8px 0;">実績がありません</div>`}</div>`;
+   <div style="overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;margin-top:5px;">${DR?"":dsBars(v.map(x=>x.r))}${v.length?v.map(DR?rowD:row).join(""):`<div style="font-size:12px;color:var(--muted);padding:8px 0;">実績がありません</div>`}</div>`;
   pn.style.display="flex";
   document.getElementById("atRideClose").onclick=()=>{ pn.style.display="none"; };
 }
@@ -10425,15 +10476,16 @@ async function atPaint(sel,label,stay){   // stay=true: 今のタブのまま塗
     if(!big.has(g)||big.get(g).a<a) big.set(g,{a,c:b.getCenter()}); });
   // エリア名のラベル: 重なるものは出さない(本数の多いエリアを優先)。ズームが遠いときは名前を短く(「新橋・西新橋など」→「新橋」)、データ少のエリアは近づいたときだけ出す
   const labItems=[...big].map(([g,v])=>{ const x=byG.get(g), nm=(atUnit!=="group"?(x.lab||g):g.replace(/\(.*?\)/g,"").replace("の住宅地","")).replace(/など$/,"");
-    return {c:v.c,x,nm}; }).sort((a,b)=>b.x.n-a.x.n);
+    const ds=dsOnMap&&atPainted.base!=="drop"?dsStats((atPainted.recs.get(g)||[]).map(y=>y.r)):null;   // 行き先の傾向(乗せた場所で見るときだけ)
+    return {c:v.c,x,nm,ds}; }).sort((a,b)=>b.x.n-a.x.n);
   const labL=L.layerGroup();
   atLabelFn=()=>{ labL.clearLayers(); const z=map.getZoom(), boxes=[];
     labItems.forEach(it=>{ const x=it.x; if(x.n<AT_FEW&&z<14) return;
       const nm=z<14?it.nm.split("・")[0]:it.nm, fs=z<13?11:12;
-      const p=map.latLngToContainerPoint(it.c), w=nm.length*fs+14, h=fs+8, b=[p.x-w/2-2,p.y-h/2-2,p.x+w/2+2,p.y+h/2+2];
+      const p=map.latLngToContainerPoint(it.c), dt=dsMapText(it.ds,z<13?1:z<14?2:3), dw=[...dt].reduce((q,c)=>q+(/[ -~]/.test(c)?6:10.5),0), w=Math.max(nm.length*fs,dw)+14, h=fs+8+(dt?13:0), b=[p.x-w/2-2,p.y-h/2-2,p.x+w/2+2,p.y+h/2+2];
       if(boxes.some(o=>!(b[2]<o[0]||b[0]>o[2]||b[3]<o[1]||b[1]>o[3]))) return; boxes.push(b);
-      labL.addLayer(L.marker(it.c,{interactive:false,icon:L.divIcon({className:"",iconSize:null,
-        html:`<div style="transform:translate(-50%,-50%);white-space:nowrap;font-size:${fs}px;font-weight:800;color:#1a1206;background:${colOf(x)};border:1.5px solid #1b2436;border-radius:8px;padding:1px 6px;box-shadow:0 1px 3px rgba(0,0,0,.35);${x.n<AT_FEW?"border-style:dashed;opacity:.75;":""}">${nm}</div>`})})); }); };
+      labL.addLayer(L.marker(it.c,{interactive:false,zIndexOffset:2000,icon:L.divIcon({className:"",iconSize:null,
+        html:`<div style="transform:translate(-50%,-50%);white-space:nowrap;font-size:${fs}px;font-weight:800;color:#1a1206;background:${colOf(x)};border:1.5px solid #1b2436;border-radius:8px;padding:1px 6px;box-shadow:0 1px 3px rgba(0,0,0,.35);${x.n<AT_FEW?"border-style:dashed;opacity:.75;":""}text-align:center;line-height:1.25;">${nm}${dt?`<div style="font-size:10px;font-weight:700;background:rgba(255,255,255,.88);border-radius:4px;margin:1px -3px 1px;padding:0 3px;">${dt}</div>`:""}</div>`})})); }); };
   atLabelFn(); map.on("zoomend",atLabelFn);
   const labels=[labL];
   // エリアの境目: 白いふち + 濃い線の2重線で、隣が同じ色でも境目が分かるようにする
