@@ -696,6 +696,8 @@ if((localStorage.getItem("taxi-map-style")||"light") !== "google"){
 
 <div class="hint" id="hint">地図をタップして乗車地点を選択</div>
 
+<div id="accLegend" style="display:none;position:fixed;top:calc(100px + env(safe-area-inset-top));right:10px;z-index:900;width:216px;
+  background:rgba(19,26,42,.93);border:1px solid var(--line);border-radius:10px;padding:7px 8px;font-size:10px;color:var(--muted);"></div>
 <div id="incomeLegend" style="display:none;position:fixed;top:calc(100px + env(safe-area-inset-top));right:10px;z-index:900;align-items:center;gap:4px;
   background:rgba(19,26,42,.9);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:9px;color:var(--muted);"></div>
 <div id="heatLegend" style="display:none;position:fixed;top:calc(70px + env(safe-area-inset-top));right:10px;max-width:calc(100vw - 84px);flex-wrap:wrap;justify-content:flex-end;z-index:900;align-items:center;gap:5px;
@@ -837,6 +839,7 @@ if((localStorage.getItem("taxi-map-style")||"light") !== "google"){
     <button class="btn" id="btnExplore">🧭 開拓</button>
     <button class="btn" id="btnAirHotel">🏨 空港ホテル</button>
     <button class="btn" id="btnIncome">💴 所得(推定)</button>
+    <button class="btn" id="btnAccess">⛰ 不便な町</button>
     <button class="btn" id="btnHanka">🏮 繁華街</button>
     <button class="btn" id="btnWait">📍 待機スポット</button>
     <button class="btn" id="btnTsuke">🅿️ つけ待ち</button>
@@ -1209,7 +1212,7 @@ function fareTierColor(avg){
 }
 
 // アプリのバージョン(更新のたびに末尾の連番が増えます。同日内の複数回更新も判別可能)
-const APP_VER = "2026.12.23-1";
+const APP_VER = "2026.12.28-1";
 document.getElementById("verTag").textContent = "v" + APP_VER;
 
 // 町丁目境界(chome.json)と区市境界(wards.json)はヒートマップ初回オン時に裏で読み込む
@@ -1613,6 +1616,7 @@ function layoutUnderHUD(){
   const zb=document.getElementById("zoomBtns");
   const ri=document.getElementById("routeInfo");
   if(lg) lg.style.top = top+"px";
+  const al=document.getElementById("accLegend"); if(al) al.style.top=(top+(lg&&lg.style.display!=="none"?30:0))+"px";
   const il=document.getElementById("incomeLegend"); if(il) il.style.top=(top+(lg&&lg.style.display!=="none"?30:0))+"px";
   if(zb) zb.style.top = top+"px";
   if(ri) ri.style.top = top+"px";
@@ -6277,7 +6281,7 @@ async function showRoads(d){
 // ===== 表示ボタンの設定(使わない機能を隠す) =====
 const BTN_GROUPS=[
   {g:"画面", items:[["btnBrief","📋 今日の情報"],["btnAdvice","💡 立ち回り"],["btnReview","📊 分析"],["btnDiary","📓 日誌"],["btnRank","🏆 ランキング"]]},
-  {g:"地図の表示", items:[["btnHeat","ヒート"],["btnWards","区別"],["btnMetric","指標切替"],["btnPredict","🔮 推定"],["btnBig","⭐ 万収"],["btnAirMk","✈️ 空港"],["btnExplore","🧭 開拓"],["btnAirHotel","🏨 空港ホテル"],["btnIncome","💴 所得(推定)"],["btnHanka","🏮 繁華街"],["btnWait","📍 待機スポット"],["btnTsuke","🅿️ つけ待ち"],["btnHotelRec","🛎 ホテル実績"],["btnVenueRec","🎪 施設実績"],["btnSettaiRec","🍶 接待実績"],["btnStationRec","🚉 駅乗り場実績"],["btnStyle","🌙 夜間配色"],["btnHead","⬆️ 北固定"]]},
+  {g:"地図の表示", items:[["btnHeat","ヒート"],["btnWards","区別"],["btnMetric","指標切替"],["btnPredict","🔮 推定"],["btnBig","⭐ 万収"],["btnAirMk","✈️ 空港"],["btnExplore","🧭 開拓"],["btnAirHotel","🏨 空港ホテル"],["btnIncome","💴 所得(推定)"],["btnAccess","⛰ 不便な町"],["btnHanka","🏮 繁華街"],["btnWait","📍 待機スポット"],["btnTsuke","🅿️ つけ待ち"],["btnHotelRec","🛎 ホテル実績"],["btnVenueRec","🎪 施設実績"],["btnSettaiRec","🍶 接待実績"],["btnStationRec","🚉 駅乗り場実績"],["btnStyle","🌙 夜間配色"],["btnHead","⬆️ 北固定"]]},
   {g:"重ねる情報", items:[["btnStands","🚕 乗り場"],["btnToilet","🚻 トイレ"],["btnHotel","🏨 ホテル"],["btnLand","🏙 住宅/繁華街"],["btnMemo","📝 メモ"],["btnRoads","🛣 道路"],["btnGone","🚇 路線図"],["btnLast","🚃 終電"]]},
   {g:"営業モード", items:[["btnAppMode","📲 アプリ営業"],["btnGps","現在地"]]},
   {g:"データ", items:[["btnAdd","＋ 乗車を記録"],["btnScan","📷 日報を読み取り"],["btnCsvOut","CSV書き出し"],["btnSpAllOut","📦 全部まとめて書き出し"],["btnMemoOut","📝 メモ書き出し"],["btnPaste","貼り付け読み込み"],["btnCsvIn","ファイル読み込み"],["btnSync","共有データ再読み込み"],["btnKB","📚 ノウハウ"],["btnReset","初期化"]]}
@@ -8289,6 +8293,150 @@ document.getElementById("btnIncome").onclick=e=>{
   if(incomeOn){ const h=document.getElementById("hint"); if(h){ h.textContent="💴 町丁目をタップすると、推定所得と区の公式値が出ます"; h.classList.add("show"); setTimeout(()=>{ h.classList.remove("show"); h.textContent="地図をタップして乗車地点を選択"; },2600); } }
 };
 if(localStorage.getItem("opt-income")==="1"){ incomeOn=true; document.getElementById("btnIncome").classList.add("on"); setTimeout(drawIncome,800); }
+// ===== ⛰ 不便な町(駅の遠さ・坂・川・路線の少なさ → タクシー需要の見込み) access.json + 地理院の標高タイル =====
+// access.json: 町丁目→最寄り駅の候補(直線m・川や運河を渡る手間)。標高は初回だけ国土地理院のタイルから計算して端末に保存する
+// 不便さ(分換算) = 徒歩(直線×1.3÷80m/分) + 橋を渡る手間 + 上り5mごとに1分 + 10分圏の路線の少なさ(0本+4/1本+3/2本+2/3本+1) + 川に囲まれた町+2
+// 需要の見込み = 不便さ × 住宅地の地価(お金を払って乗る人の多さの代わり)。乗車実績は使っていない(実績と見比べるため)
+const ACC_COL=["#2e7d32","#66bb6a","#9ccc65","#d4e157","#ffee58","#ffc107","#fb8c00","#f4511e","#e53935","#c62828"];
+const ACC_DEM_KEY="access-dem-v1", ACC_Z=13;
+let accOn=false, accMode="dem", accLayer=null, ACC=null, accCalc=null, accDem=null, accDemState="", accHeatWas=localStorage.getItem("access-heat")==="1", accBusy=false;
+try{ const m=localStorage.getItem("access-mode"); if(["dem","walk","hill"].includes(m)) accMode=m; }catch(e){}
+function accPx(lat,lng){ const n=256*2**ACC_Z, s=Math.sin(lat*Math.PI/180); return [(lng+180)/360*n, (0.5-Math.log((1+s)/(1-s))/(4*Math.PI))*n]; }
+// 標高タイル(PNG)の画素 → 標高m。無効値(海など)はnull
+function accElev(r,g,b){ const x=r*65536+g*256+b; if(x===8388608) return null; return (x<8388608?x:x-16777216)*0.01; }
+async function accTile(k){
+  const [x,y]=k.split("_"), url=`https://cyberjapandata.gsi.go.jp/xyz/dem_png/${ACC_Z}/${x}/${y}.png`;
+  for(let t=0;t<3;t++){
+    try{
+      const img=await new Promise((ok,ng)=>{ const im=new Image(); im.crossOrigin="anonymous"; const tm=setTimeout(()=>ng(new Error("timeout")),15000);
+        im.onload=()=>{ clearTimeout(tm); ok(im); }; im.onerror=()=>{ clearTimeout(tm); ng(new Error("load")); }; im.src=url; });
+      const c=document.createElement("canvas"); c.width=c.height=256; const cx=c.getContext("2d",{willReadFrequently:true}); cx.drawImage(img,0,0);
+      return cx.getImageData(0,0,256,256).data;
+    }catch(e){ await new Promise(r=>setTimeout(r,500*(t+1))); }
+  }
+  return null;
+}
+// 道のり(直線)の標高の並びから、上りの合計mを出す。2m未満の細かい上下は数えない
+function accClimb(h){
+  let up=0, lo=null, hi=null;
+  h.forEach(v=>{ if(v===null) return; if(lo===null){ lo=hi=v; return; }
+    if(v>hi) hi=v;
+    if(hi-v>=2){ if(hi-lo>=2) up+=hi-lo; lo=hi=v; }
+    else if(v<lo){ lo=hi=v; } });
+  if(lo!==null && hi-lo>=2) up+=hi-lo;
+  return up;
+}
+async function accLoadDem(){
+  if(accDem) return true;
+  try{ const o=JSON.parse(localStorage.getItem(ACC_DEM_KEY)); if(o&&o.v===ACC.v){ accDem=o.d; return true; } }catch(e){}
+  const st=RAIL.st, need=new Set(), names=Object.keys(ACC.c);
+  const path=(c,k)=>{ const s=st[k[0]], n=Math.max(2,Math.ceil(k[1]/30)), a=[]; for(let i=0;i<=n;i++) a.push(accPx(c[0]+(s[1]-c[0])*i/n, c[1]+(s[2]-c[1])*i/n)); return a; };
+  names.forEach(n=>ACC.c[n][3].forEach(k=>path(ACC.c[n],k).forEach(p=>need.add((p[0]>>8)+"_"+(p[1]>>8)))));
+  const keys=[...need], tiles={}; let done=0, bad=0, ix=0;
+  await Promise.all(Array.from({length:6},async()=>{ while(ix<keys.length && bad<4){ const k=keys[ix++], d=await accTile(k); if(d) tiles[k]=d; else bad++; done++; accDemState=`標高を取得中 ${done}/${keys.length}`; accLegend(); } }));
+  if(bad){ accDemState="標高を取得できませんでした(坂は未反映)"; return false; }
+  const at=p=>{ const d=tiles[(p[0]>>8)+"_"+(p[1]>>8)], i=((p[1]&255)*256+(p[0]&255))*4; return accElev(d[i],d[i+1],d[i+2]); };
+  const out={};
+  names.forEach(n=>{ const c=ACC.c[n];
+    out[n]=[Math.round(at(accPx(c[0],c[1]))??0)].concat(c[3].map(k=>{ const h=path(c,k).map(at); return Math.round(Math.max(accClimb(h),accClimb(h.slice().reverse()))); })); });
+  accDem=out; accDemState="";
+  try{ localStorage.setItem(ACC_DEM_KEY, JSON.stringify({v:ACC.v,d:out})); }catch(e){}
+  return true;
+}
+function accCompute(){
+  const lines=RAIL.st.map(()=>new Set()); RAIL.ln.forEach(l=>{ if(!l.only) l.s.forEach(i=>lines[i].add(l.n)); });
+  const res={};
+  Object.keys(ACC.c).forEach(n=>{ const c=ACC.c[n], d=accDem&&accDem[n];
+    const cand=c[3].map((k,i)=>({i:k[0], m:k[1], pen:k[2], up:d?d[i+1]:0})).map(k=>({...k, w:k.m*1.3/80, t:k.m*1.3/80+k.pen+k.up/5})).sort((a,b)=>a.t-b.t);
+    const b=cand[0], ln=new Set(); cand.forEach(k=>{ if(k.t<=10) lines[k.i].forEach(x=>ln.add(x)); });
+    const few=Math.max(0,4-ln.size), isl=c[2]>=0?2:0, x=b.t+few+isl;
+    const land=c[4], y=Math.min(1,Math.max(0,(x-3)/15)), m=Math.min(1,Math.max(.15,Math.log(land/250)/Math.log(10)));
+    res[n]={b, ln:[...ln], few, isl, x, land, far:c[5], el:d?d[0]:null, s:100*Math.pow(y,.6)*m*(c[5]?.35:1)}; });
+  Object.keys(res).sort((a,b)=>res[b].s-res[a].s).forEach((n,i,a)=>{ res[n].rk=i+1; res[n].pc=(i+1)/a.length; });
+  accCalc=res;
+}
+function accLevel(o){ return Math.max(0,Math.min(9, accMode==="dem"? Math.floor((1-o.pc)*10) : accMode==="walk"? Math.floor(o.b.t/2) : Math.floor(o.b.up/3))); }
+function accStyle(n){ const l=accLevel(accCalc[n]); return {color:"#0d1320",weight:0.4,fillColor:ACC_COL[l],fillOpacity:l>=8?.74:l>=5?.6:.42}; }
+function accMine(n){ const c=ACC.c[n], all=myRides(), a=all.filter(r=>haversineKm([c[0],c[1]],[r.lat,r.lng])<=0.6);
+  return {n:a.length, app:a.filter(r=>(r.m||"app")==="app").length, avg:a.length?Math.round(a.reduce((s,r)=>s+r.f,0)/a.length):0}; }
+function accPopupHtml(n){
+  const o=accCalc[n], c=ACC.c[n], st=RAIL.st[o.b.i], me=accMine(n), row=(a,b)=>`<div style="display:flex;justify-content:space-between;gap:10px;"><span>${a}</span><b>${b}</b></div>`;
+  return `<b style="font-size:14px;">${n}</b>
+    <div style="margin-top:4px;font-size:13px;">🚕 需要の見込み <b style="font-size:16px;color:${ACC_COL[Math.floor((1-o.pc)*9.99)]};">上位${Math.max(1,Math.round(o.pc*100))}%</b></div>
+    ${c[2]>=0?`<div style="margin-top:3px;font-size:12px;">🌊 川・運河に囲まれた町(${ACC.isl[c[2]]})</div>`:""}
+    <div style="margin-top:5px;font-size:12px;line-height:1.6;">
+      ${row(`🚶 ${st[0]}駅まで徒歩`,Math.round(o.b.w)+"分")}
+      ${o.b.pen?row("🌉 橋を渡る手間","+"+o.b.pen+"分"):""}
+      ${row("⛰ 坂"+(o.el===null?"":`(標高${o.el}m・上り${o.b.up}m)`), o.el===null?"未取得":"+"+Math.round(o.b.up/5)+"分")}
+      ${row(`🚇 10分圏の路線 ${o.ln.length}本`,"+"+o.few+"分")}
+      ${o.isl?row("🌊 川に囲まれている","+2分"):""}
+      <div style="border-top:1px solid #26324a;margin-top:3px;padding-top:3px;">${row("不便さ(分換算)",Math.round(o.x)+"分")}${row("🏠 住宅地の地価",o.land.toLocaleString()+"千円/㎡")}</div>
+    </div>
+    ${o.far?`<div style="font-size:11px;color:#8b98ad;">近くに住宅地の地価地点がないため、見込みは低めに見ています</div>`:""}
+    <div style="margin-top:5px;padding-top:5px;border-top:1px solid #26324a;font-size:12px;">${me.n?`📓 半径600mの自分の実績 <b>${me.n}本</b>・平均 <b>${yen(me.avg)}</b>・配車 <b>${Math.round(me.app/me.n*100)}%</b>`:`📓 半径600mの実績はまだなし(拾えないとは限りません)`}</div>
+    <div style="margin-top:4px;font-size:10px;color:#8b98ad;">バスの便は入っていません。出典: 国土地理院 標高タイル / 令和8年地価公示</div>`;
+}
+// 上のHUDに隠れない位置まで地図を動かす
+function accPad(){ const d=document.getElementById("hud"); return {autoPanPaddingTopLeft:[8,Math.max(8,(d?d.getBoundingClientRect().bottom:0)+8)],autoPanPaddingBottomRight:[8,90]}; }
+function accOpen(n,ll){ L.popup({maxWidth:290,...accPad()}).setLatLng(ll||[ACC.c[n][0],ACC.c[n][1]]).setContent(accPopupHtml(n)).openOn(map); }
+let accPop=false;
+map.on("popupopen",()=>{ accPop=true; if(accOn) accLegend(); });
+map.on("popupclose",()=>{ accPop=false; if(accOn) accLegend(); });
+function accLegend(){
+  const lg=document.getElementById("accLegend"); if(!lg) return;
+  if(!accOn||accPop){ lg.style.display="none"; return; }   // 吹き出しを開いている間は重なるので隠す
+  const M={dem:["🚕 需要","低","高"],walk:["🚶 駅の遠さ","0分","18分〜"],hill:["⛰ 坂","0m","27m〜"]};
+  const chip=(k)=>`<button data-m="${k}" style="flex:1;padding:8px 0;border-radius:8px;font-size:11px;font-weight:800;white-space:nowrap;border:1px solid ${accMode===k?"#f5a623":"#3a465c"};background:${accMode===k?"#f5a623":"transparent"};color:${accMode===k?"#1a1206":"#c5cede"};">${M[k][0]}</button>`;
+  lg.style.display="block";
+  lg.innerHTML=`<div style="display:flex;gap:4px;">${chip("dem")}${chip("walk")}${chip("hill")}</div>
+    <div style="display:flex;align-items:center;gap:5px;margin-top:6px;"><span>${M[accMode][1]}</span><span style="flex:1;height:7px;border-radius:4px;background:linear-gradient(90deg,${ACC_COL.join(",")});"></span><span>${M[accMode][2]}</span></div>
+    ${accDemState?`<div style="margin-top:5px;color:var(--amber);">${accDemState}</div>`:""}
+    <button data-top="1" style="width:100%;margin-top:6px;padding:8px 0;border-radius:8px;border:1px solid #3a465c;background:transparent;color:#c5cede;font-size:11px;font-weight:700;">📋 いま映っている範囲の上位10</button>`;
+  lg.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{ accMode=b.dataset.m; try{ localStorage.setItem("access-mode",accMode); }catch(e){} accLegend(); accPaint(); });
+  lg.querySelector("[data-top]").onclick=accTop;
+  layoutUnderHUD();
+}
+function accPaint(){ if(accLayer&&accCalc) accLayer.setStyle(f=>accStyle(f.properties.n)); }
+function accTop(){
+  if(!accCalc) return;
+  const bd=map.getBounds(), v=o=>accMode==="dem"?o.s:accMode==="walk"?o.b.t:o.b.up;
+  const a=Object.keys(accCalc).filter(n=>bd.contains([ACC.c[n][0],ACC.c[n][1]])).sort((x,y)=>v(accCalc[y])-v(accCalc[x])).slice(0,10);
+  const lab=o=>accMode==="dem"?`上位${Math.max(1,Math.round(o.pc*100))}%`:accMode==="walk"?`${Math.round(o.b.t)}分`:`上り${o.b.up}m`;
+  const box=document.createElement("div"); box.style.cssText="min-width:210px;max-height:46vh;overflow-y:auto;font-size:13px;";
+  box.innerHTML=`<b>📋 この範囲の上位</b>`+(a.length?a.map((n,i)=>`<div data-n="${n}" style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid #26324a;cursor:pointer;"><span>${i+1}. ${n}</span><b style="white-space:nowrap;">${lab(accCalc[n])}</b></div>`).join(""):`<div style="margin-top:6px;">この範囲に対象の町がありません(23区のみ)</div>`);
+  box.querySelectorAll("[data-n]").forEach(d=>d.onclick=()=>{ map.closePopup(); accOpen(d.dataset.n); });
+  L.popup({maxWidth:270,...accPad()}).setLatLng(map.getCenter()).setContent(box).openOn(map);
+}
+function accFail(msg){ alert(msg); accOn=false; document.getElementById("btnAccess").classList.remove("on"); accLegend(); }
+async function drawAccess(){
+  if(accLayer){ map.removeLayer(accLayer); accLayer=null; }
+  if(!accOn){ accLegend(); return; }
+  if(accBusy) return;
+  accBusy=true;
+  try{
+    if(!ACC) ACC=await fetch("access.json?v="+APP_VER).then(r=>r.ok?r.json():null).catch(()=>null);
+    if(!ACC){ accFail("access.json を読み込めませんでした"); return; }
+    if(!(await railData())){ accFail("路線データ(rail.json)を読み込めませんでした"); return; }
+    ensureChome(); let n=0; while(!chomeIndex && n++<40) await new Promise(r=>setTimeout(r,250));
+    if(!chomeIndex){ accFail("町丁目の境界を読み込めませんでした"); return; }
+    if(!accOn) return;
+    if(!accCalc) accCompute();
+    const feats=[]; chomeIndex.forEach((f,name)=>{ if(accCalc[name]) feats.push(f); });
+    accLayer=L.geoJSON({type:"FeatureCollection",features:feats},{ style:f=>accStyle(f.properties.n),
+      onEachFeature:(f,ly)=>ly.on("click",e=>{ L.DomEvent.stopPropagation(e); accOpen(f.properties.n,e.latlng); }) }).addTo(map);
+    accLegend();
+    if(!accDem){ if(await accLoadDem()){ accCompute(); accPaint(); } accLegend(); }   // 先に駅・川だけで塗り、標高が揃ったら塗り直す
+  } finally { accBusy=false; if(accOn&&!accLayer&&ACC&&accCalc) drawAccess(); }
+}
+document.getElementById("btnAccess").onclick=e=>{
+  accOn=!accOn; e.target.classList.toggle("on",accOn); try{ localStorage.setItem("opt-access",accOn?"1":"0"); }catch(_){}
+  // 塗りが重なると読めないので、所得とヒートは消す(ヒートは閉じたときに戻す)
+  if(accOn){ if(incomeOn) document.getElementById("btnIncome").click(); accHeatWas=heatOn; try{ localStorage.setItem("access-heat",heatOn?"1":"0"); }catch(_){} if(heatOn) document.getElementById("btnHeat").click(); }
+  else if(accHeatWas){ accHeatWas=false; if(!heatOn) document.getElementById("btnHeat").click(); }
+  drawAccess();
+  if(accOn){ const h=document.getElementById("hint"); if(h){ h.textContent="⛰ 赤いほどタクシー需要が見込める町。タップで理由が出ます"; h.classList.add("show"); setTimeout(()=>{ h.classList.remove("show"); h.textContent="地図をタップして乗車地点を選択"; },2600); } }
+};
+if(localStorage.getItem("opt-access")==="1"){ accOn=true; document.getElementById("btnAccess").classList.add("on"); setTimeout(drawAccess,900); }
 document.getElementById("btnBig").onclick=e=>{
   bigOn=!bigOn; e.target.classList.toggle("on",bigOn); render();
 };
