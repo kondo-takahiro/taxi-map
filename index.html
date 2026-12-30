@@ -1212,7 +1212,7 @@ function fareTierColor(avg){
 }
 
 // アプリのバージョン(更新のたびに末尾の連番が増えます。同日内の複数回更新も判別可能)
-const APP_VER = "2026.12.28-1";
+const APP_VER = "2026.12.31-1";
 document.getElementById("verTag").textContent = "v" + APP_VER;
 
 // 町丁目境界(chome.json)と区市境界(wards.json)はヒートマップ初回オン時に裏で読み込む
@@ -2220,7 +2220,7 @@ function renderEventBoard(){
   const rkc=r=>r==="A"?"#ff5c8a":r==="B"?"#4dd0e1":"#3a465e", rkt=r=>r==="B"?"#062027":"#fff";
   const badge=r=>r?`<span style="display:inline-block;min-width:20px;text-align:center;background:${rkc(r)};color:${rkt(r)};border-radius:6px;padding:1px 5px;font-weight:900;font-size:11px;">${r}</span>`:"";
   // ピーク(30分刻みの重み合計が最大の連続区間)
-  const slots=[]; for(let t=15.5;t<24;t+=0.5){ let w=0; evs.forEach(ev=>{ const o=evOut(ev); if(o && o[0]<t+0.5 && o[1]>t) w+=EV_W[ev.rk]||1; }); slots.push({t,w}); }
+  const slots=[]; for(let t=15.5;t<27;t+=0.5){ let w=0; evs.forEach(ev=>{ const o=evOut(ev); if(o && o[0]<t+0.5 && o[1]>t) w+=EV_W[ev.rk]||1; }); slots.push({t,w}); }
   const mx=Math.max(...slots.map(x=>x.w)); let pk=null;
   if(mx>0){ const i0=slots.findIndex(x=>x.w>=mx*0.8); let i1=i0; while(i1+1<slots.length && slots[i1+1].w>=mx*0.8) i1++; pk=[slots[i0].t, slots[i1].t+0.5]; }
   // エリアごとのまとまり
@@ -2265,6 +2265,7 @@ function renderEventBoard(){
       + `</div>`; }).join("");
   // 時間帯別
   const BANDS=[[15.5,17.5,"15:30〜17:29"],[17.5,19.5,"17:30〜19:29"],[19.5,21.5,"19:30〜21:29"],[21.5,22.5,"21:30〜22:29"],[22.5,24,"22:30〜23:59"]];
+  if(evs.some(ev=>{ const o=evOut(ev); return o && o[1]>24; })) BANDS.push([24,25,"0:00〜0:59"],[25,27,"1:00〜2:59"]);   // 年越しなど0時以降に終演がある日だけ
   h+=`<div style="font-size:12px;font-weight:800;color:var(--amber);margin:12px 0 5px;">⏰ 時間帯ごとの流出</div><table style="width:100%;border-collapse:collapse;font-size:11.5px;">`;
   h+=BANDS.map(([lo,hi,l])=>{ const es=evs.filter(ev=>{ const o=evOut(ev); return o && o[0]<hi && o[1]>lo; });
     const r=es.some(e=>e.rk==="A")?"A":es.some(e=>e.rk==="B")?"B":es.length?"C":"";
