@@ -1212,7 +1212,7 @@ function fareTierColor(avg){
 }
 
 // アプリのバージョン(更新のたびに末尾の連番が増えます。同日内の複数回更新も判別可能)
-const APP_VER = "2026.12.31-1";
+const APP_VER = "2026.12.31-2";
 document.getElementById("verTag").textContent = "v" + APP_VER;
 
 // 町丁目境界(chome.json)と区市境界(wards.json)はヒートマップ初回オン時に裏で読み込む
@@ -2131,6 +2131,8 @@ function evEventsFor(day){
   if(day===evShiftDay()) return evMerge(lastEvents, c?c.events:[]);
   return evMerge(EVENT_SEED[day]||[], c?c.events:[]);
 }
+// 今日の地図に出すイベント。取り込み済み(events.json/貼り付け/AI)を優先し、固定データと ex(ブリーフィング分)を足す
+function evTodayAll(ex){ const d=evShiftDay(), c=evCacheLoad()[d]; return evMerge(evMerge(c?c.events:[], ex||[]), EVENT_SEED[d]||[]); }
 function evDayLabel(day){ const d=new Date(day+"T12:00:00"); const t=evShiftDay();
   const diff=Math.round((d-new Date(t+"T12:00:00"))/86400000);
   return `${d.getMonth()+1}/${d.getDate()}(${"日月火水木金土"[d.getDay()]})${typeof isHoliday==="function"&&isHoliday(day)?"祝":""}`+(diff===0?" 今日":diff===1?" 明日":diff===2?" 明後日":""); }
@@ -3041,7 +3043,7 @@ async function buildBrief(force){
     if(c){ const o=JSON.parse(c);
       document.getElementById("briefWx").textContent=o.wx||"";
       document.getElementById("briefBody").innerHTML=briefFormat(o.text||"");
-      showEventMarkers(evMerge(EVENT_SEED[evShiftDay()]||[], o.events||[]));
+      showEventMarkers(evTodayAll(o.events));
       return; }
   }
   document.getElementById("briefWx").textContent="";
@@ -3086,7 +3088,7 @@ ${COACH_TIPS}${kbForPrompt()}
     }
     if(!events.length) events=parseEventsFromText(text);   // 出力が無ければ本文から拾う
     document.getElementById("briefBody").innerHTML=briefFormat(text);
-    showEventMarkers(evMerge(EVENT_SEED[evShiftDay()]||[], events));
+    showEventMarkers(evTodayAll(events));
     localStorage.setItem(cacheKey, JSON.stringify({wx, text, events}));
   }catch(err){
     document.getElementById("briefBody").textContent="取得に失敗しました: "+err.message;
@@ -10943,6 +10945,7 @@ function loadSharedEvents(){
   fetch("events.json?v="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(obj=>{
     if(!obj) return;
     const cc=evCacheLoad(); let ch=false;
+    const old=((cc[evShiftDay()]||{}).events||[]).map(x=>x.n||"");   // 差し替え前の今日の分は地図から外す
     Object.keys(obj).forEach(day=>{
       if(!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
       const v=obj[day]||{}, at=+v.at||0, cur=cc[day];
@@ -10952,7 +10955,7 @@ function loadSharedEvents(){
     });
     if(!ch) return;
     evCacheSave(cc);
-    const t=cc[evShiftDay()]; if(t) showEventMarkers(evMerge(lastEvents, t.events));
+    const t=cc[evShiftDay()]; if(t) showEventMarkers(evMerge(t.events, (lastEvents||[]).filter(x=>!old.includes(x.n||""))));
     try{ if(document.getElementById("eventPanel").style.display==="block") renderEventBoard(); }catch(e){}
   }).catch(()=>{});
 }
@@ -11168,7 +11171,7 @@ setInterval(saveViewState, 30000);
   try{
     const c=localStorage.getItem("brief-"+new Date().toISOString().slice(0,10));
     const o=c?JSON.parse(c):{};
-    const ev=evMerge(EVENT_SEED[evShiftDay()]||[], o.events||[]);
+    const ev=evTodayAll(o.events);
     if(ev.length) showEventMarkers(ev);
   }catch(e){}
   const restored = restoreViewState();
